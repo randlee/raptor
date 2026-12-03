@@ -148,8 +148,7 @@ Giving agents proper context is the purpose of the product.
 **MUST statements:**
 
 - Raptor MUST import configured Markdown corpora into SQLite.
-- The output MUST be a SQLite database containing every item and header
-  field the corpora have.
+- The SQLite output MUST retain every source record in full.
 - Re-importing a repository MUST remove its previously imported records absent from its current record inventory.
 - Re-importing a repository MUST preserve records owned by other repositories.
 - Each import report MUST list the records removed by that import.

@@ -1,0 +1,7 @@
+{
+  "record": "REQ-RAP-0006",
+  "statement": 2,
+  "old": "The SQLite output MUST retain every corpus item, including all of its header fields.",
+  "new": "The SQLite output MUST retain every source record in full.",
+  "cause": "Diagnosis still identifies a list (.84), with the including-header-fields clause as d_which_part runner-up (.32), and flags the artifact noun as undefined (.71). Use the record noun already used by this record's import inventory and express complete retention as one obligation. The unchanged acceptance criterion still requires every item and header field."
+}
