@@ -1,0 +1,39 @@
+@prefix jj: <urn:judge-jev:ontology#> .
+@prefix d: <urn:judge-jev:definition:raptor-pointers/> .
+@prefix a: <urn:judge-jev:attachment:raptor-pointers/> .
+d:t0 a jj:Definition ; jj:term "Raptor" ; jj:text "The repository-owned record import, schema and query system; its current Rust crates include raptor-cli, raptor-core and raptor-schema." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r6, a:r13, a:r14, a:r15, a:r16, a:r17 .
+d:t1 a jj:Definition ; jj:term "pointer files" ; jj:text "Committed .raptor/implements/<RECORD-ID>.toml files with a nonempty pointers array of tables and the fields in REQ-RAP-0013." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r13 .
+d:t2 a jj:Definition ; jj:term "implementation pointers" ; jj:text "Entries selecting named sitr query captures that implement or test one record, with repository and verification provenance." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r13 .
+d:t3 a jj:Definition ; jj:term "pointer entry" ; jj:text "One table in the pointers array in a committed implementation-pointer file, with record, path_glob, language, query, capture, expect, kind and verified_record_hash." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r13, a:r14 .
+d:t4 a jj:Definition ; jj:term "implementation_pointers" ; jj:text "The schema-generated pointer table with all thirteen columns listed in REQ-RAP-0014; new or changed entries require a target in req or dec at import; retained cross-repository orphans are preserved and diagnosed by validation." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r14 .
+d:t5 a jj:Definition ; jj:term "pointer rows" ; jj:text "Rows in implementation_pointers, owned by their repo_id and independent of other repositories pointing to the same record." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r14 .
+d:t6 a jj:Definition ; jj:term "imported record database" ; jj:text "Raptor's derived SQLite database containing canonical requirement rows in req and architecture-decision rows in dec." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r14 .
+d:t7 a jj:Definition ; jj:term "implementation_matches" ; jj:text "The derived table of named capture spans, pointer reference, queried commit and captured-byte hash in REQ-RAP-0015." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r15 .
+d:t8 a jj:Definition ; jj:term "pointer queries" ; jj:text "The query strings and language in imported pointer entries, selecting only the capture field's named capture at the requested source commit." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r15 .
+d:t9 a jj:Definition ; jj:term "raptor-cli" ; jj:text "The existing Rust crate implementing the raptor executable on integration/judge-jev." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r16 .
+d:t10 a jj:Definition ; jj:term "raptor implements validate" ; jj:text "The proposed implementation-query validation subcommand of the existing raptor-cli binary, described in REQ-RAP-0016." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r16 .
+d:t11 a jj:Definition ; jj:term "validation result" ; jj:text "One primary result per selected pointer: OK, NO_MATCH, MOVED, AMBIGUOUS, RECORD_CHANGED, INVALID_QUERY or DANGLING_REFERENCE, with identity and the current record hash (null when the target is absent)." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r16 .
+d:t12 a jj:Definition ; jj:term "selected pointer" ; jj:text "A pointer row selected by the optional repo_id and record_id filters of raptor implements validate." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r16 .
+d:t13 a jj:Definition ; jj:term "OK" ; jj:text "The named query capture satisfies the pointer's exactly_one or at_least_one expectation in path_glob, and no earlier validation failure applies." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r16 .
+d:t14 a jj:Definition ; jj:term "pointer files unchanged" ; jj:text "No validation writes to the committed pointer TOML files, including path_glob and verified_record_hash." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r16 .
+d:t15 a jj:Definition ; jj:term "database staleness" ; jj:text "A mismatch between the stamped source path/SHA-256 list or records repository commit and the current selected source bytes/HEAD. Only the sources.toml selection and pointer files are included; Q14 runtime handling is REPORT, with no automatic deletion or regeneration." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r17 .
+d:t16 a jj:Definition ; jj:term "source digests" ; jj:text "The SHA-256 hashes of raw bytes for exactly the records selected by sources.toml and the pointer files under .raptor/implements/, stamped at import with their relative paths." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r17 .
+d:t17 a jj:Definition ; jj:term "repository commits" ; jj:text "The per-repository Git commit identities compared against generation provenance; changing one makes only that repository snapshot stale." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r17 .
+d:t18 a jj:Definition ; jj:term "source inputs" ; jj:text "The authoritative record text, committed pointer files, configuration and code snapshots from which Raptor regenerates its derived database." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r17 .
+a:r13 a jj:Attachment ; jj:record <urn:raptor:repo:raptor#REQ-RAP-0013> .
+a:r14 a jj:Attachment ; jj:record <urn:raptor:repo:raptor#REQ-RAP-0014> .
+a:r15 a jj:Attachment ; jj:record <urn:raptor:repo:raptor#REQ-RAP-0015> .
+a:r16 a jj:Attachment ; jj:record <urn:raptor:repo:raptor#REQ-RAP-0016> .
+a:r17 a jj:Attachment ; jj:record <urn:raptor:repo:raptor#REQ-RAP-0017> .
+
+d:freshness-call a jj:Definition ; jj:term "raptor implements freshness" ; jj:text "The proposed read-only raptor-cli operation comparing an index or DB stamp with the records-root source digests and working-tree HEAD, returning fresh/stale without regenerating." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r17 .
+
+d:freshness-result a jj:Definition ; jj:term "freshness result" ; jj:text "A structured result containing repo_id, state fresh or stale, differing_paths, recorded_commit and current_commit for the records repository. No timestamp or code-review revision decides it." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r17 .
+
+a:r6 a jj:Attachment ; jj:record <urn:raptor:repo:raptor#REQ-RAP-0006> .
+
+d:record-inventory a jj:Definition ; jj:term "record inventory" ; jj:text "The set of record identities imported from one repository, persisted with ownership so re-import can remove and report only that repository's absent records." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r6 .
+
+d:pointer-inventory a jj:Definition ; jj:term "pointer inventory" ; jj:text "The importing repository's current committed pointer entries compared with its previously imported pointer rows, excluding rows owned by other repositories." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r14 .
+
+d:import-report a jj:Definition ; jj:term "import report" ; jj:text "The structured result of a deliberate Raptor import, including explicit lists of committed record and pointer row deletions with their ids and owning repo_id." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r6, a:r14 .

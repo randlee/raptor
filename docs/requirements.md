@@ -1,9 +1,9 @@
 # Raptor Requirements
 
-**ID Range:** REQ-RAP-0001 through REQ-RAP-0012  
+**ID Range:** REQ-RAP-0001 through REQ-RAP-0017  
 **Status:** Draft  
 **Created:** 2026-09-22  
-**Last Updated:** 2026-11-07  
+**Last Updated:** 2026-12-02  
 **Owner:** Rand Lee  
 **Version:** 0.2.0  
 
@@ -141,19 +141,24 @@ Giving agents proper context is the purpose of the product.
 
 ## REQ-RAP-0006: Import from existing Markdown
 
-**Status:** Draft  
+**Status:** Proposed  
 
 ### Requirement Statement
 
 **MUST statements:**
 
-- Each existing Markdown corpus MUST be imported once by standalone scripts.
+- Raptor MUST import configured Markdown corpora into SQLite.
 - The output MUST be a SQLite database containing every item and header
   field the corpora have.
+- Re-importing a repository MUST remove its previously imported records absent from its current record inventory.
+- Re-importing a repository MUST preserve records owned by other repositories.
+- Each import report MUST list the records removed by that import.
 - Source documents MUST be corrected in their own repository rather than
   worked around in the import scripts.
 
 ### Rationale
+
+Rand's per-repository inventory ruling, relayed by arch-ai on 2 Dec, replaces one-time corpus import: compare the importing repository's stored inventory with its current source selection. Apply that repository's delta rather than deleting the whole database, so imports do not erase another repository's work.
 
 The SQLite database is the test fixture for the product. There are several
 source repositories; none is named in this repository.
@@ -164,6 +169,8 @@ source repositories; none is named in this repository.
 
 - [ ] The SQLite database holds every item and header field the corpus has.
 - [ ] The scripts contain no rule specific to one repository.
+- [ ] Persist a per-repository inventory of imported record identities and ownership alongside the schema-defined rows. On re-import, insert new records, update changed records and delete only the importing repository's previously imported records that are absent from its current configured inventory. Leave other repositories' records and provenance unchanged. The import report lists each committed deletion by record id and owning repo_id; an empty deletion set is an explicit empty list. This is a deliberate import, not automatic regeneration on stale.
+- [ ] With two fixed repositories, import A and B, remove one unreferenced record from A and re-import A. Verify A's removed record is absent and listed in its report, its retained record remains, and B's rows are identical. Repeat with B's pointer targeting the removed A record: A still commits the deletion, the report lists the new orphan, B's pointer bytes/fields do not change, and validating B returns DANGLING_REFERENCE for that pointer. Repeat without changes to get no deletions. Apply inventory changes atomically. If removing A's record leaves a pointer owned by B without a target, A's import proceeds; B's pointer row is unchanged and A's import report lists that newly orphaned pointer by pointer id, owning repo_id and missing record_id. Another repository's pointer cannot block A from deleting its own record. B's implements validate reports the retained pointer as DANGLING_REFERENCE. Use fixed source fixtures and os.utime values with no sleeps or wall-clock dependence.
 
 ## REQ-RAP-0007: Per-repository `.raptor/` folder
 
@@ -349,3 +356,146 @@ heading, not at the section.
 - [ ] Applying every machine edit to the atm-bd-orchestration requirement
   documents leaves each empty-section diagnostic in place.
 - [ ] A document with three defects reports all three in one run.
+
+
+## REQ-RAP-0013: Committed implementation-pointer files
+
+**Status:** Proposed  
+
+### Requirement Statement
+
+**MUST statements:**
+
+- Raptor MUST accept pointer files containing multiple implementation pointers for one record.
+- Raptor MUST report a typed diagnostic for an invalid pointer entry.
+
+### Rationale
+
+Pointer configuration belongs to Raptor, not each consumer. An array of tables in one file per record is the smallest change to the existing per-record layout that supports many pointers; there is no competing structural force requiring an ADR. A committed verified_record_hash survives DB regeneration and avoids Git-history walks or silently moving the verification baseline. The required field was introduced by jj-lead and approved by arch-ai (2 Dec).
+
+### Success Criteria
+
+**Acceptance Criteria:**
+
+- [ ] Use one .raptor/implements/<RECORD-ID>.toml file per record in each importing repository. It contains a nonempty [[pointers]] array of tables; every entry record equals the filename stem. This permits multiple implementation and test entries per record, and the same record may have independently maintained pointer files in several repositories. A repository owns and commits its files; no file is shared across repository checkouts.
+- [ ] Each entry requires string fields record, path_glob, language, query, capture, expect, kind and verified_record_hash, with no unknown fields. All strings are nonblank. record is a syntactically valid canonical record id; initial target existence is checked at import under REQ-RAP-0014; REQ-RAP-0016 diagnoses retained pointers whose target was later removed. expect is exactly_one or at_least_one; kind is implementation or test. capture is the named query capture without a leading @; the query names it with @. verified_record_hash is a lowercase 64-hex SHA-256 value. No repo_id or repo field is accepted: repo_id comes from .raptor/identity.json, as described in [docs/configuration.md](configuration.md). Retain source-file and entry-position provenance for diagnostics.
+- [ ] path_glob is a repository-relative file, directory or glob. A directory selects its source files recursively; a glob uses case-sensitive POSIX path matching. Expansion is in lexical path order. Reject absolute paths, .. components and resolved files escaping the importing repository. language names the tree-sitter grammar; query is passed unchanged to sitr with each selected UTF-8 source file. Count only the capture named by capture; other query captures are not implementation matches.
+- [ ] Normalised record text is the full imported Markdown record section, from its record-id heading to the next heading at that level or EOF, excluding file-level metadata. Convert CRLF and CR to LF, remove trailing spaces and tabs from each line, remove leading/trailing blank lines, and append exactly one LF; preserve other characters, indentation and internal blank lines. Hash the UTF-8 bytes with SHA-256. verified_record_hash is written by the repo team after verification, not calculated silently at import. The committed baseline is preserved on import and regeneration.
+- [ ] Deterministic tests use fixed fixture repositories with one file containing two pointer entries, a second repository pointing to the same record, both kind values and expect values, plus wrong types, unknown fields, missing fields, a record/filename mismatch and unsafe paths. Assert typed diagnostics with file, entry, field and the existing REQ-RAP-0012 location/fix contract. Set mtimes with os.utime to fixed values; no sleeps or wall clock. Equivalent CRLF/trailing-space record fixtures hash identically; a changed sentence hashes differently.
+
+
+## REQ-RAP-0014: Import implementation pointers into the schema-defined database
+
+**Status:** Proposed  
+
+### Requirement Statement
+
+**MUST statements:**
+
+- Raptor MUST import each valid pointer entry into implementation_pointers.
+- Re-importing a repository MUST remove its pointer rows absent from its current pointer inventory.
+- Re-importing a repository MUST preserve pointer rows owned by other repositories.
+- Each import report MUST list the pointer rows removed by that import.
+- Raptor MUST diagnose a pointer whose record is absent from the imported record database.
+
+### Rationale
+
+Current raptor-schema emits req and dec tables, not an artifacts table. Pointers extend that schema and refer to its records. Repository provenance separates independently maintained pointers even when they target the same record. Records and pointers remain source-owned data imported by Raptor; consumers do not parse docs/ or .raptor/.
+
+### Success Criteria
+
+**Acceptance Criteria:**
+
+- [ ] Extend raptor-schema's generated SQLite schema alongside the existing req and dec tables. implementation_pointers has exactly these columns: id (primary key), record_id, repo_id, path_glob, language, query, capture, expect, kind, repo_commit, record_hash, source_file and source_mtime. For a new or changed pointer entry at import, record_id must exist in req(id) or dec(id); otherwise report DANGLING_REFERENCE. Do not invent an artifacts table or replace the canonical tables. An unchanged pointer owned by another repository is retained if its target is later removed; target deletion is not blocked, cascaded into that pointer or rolled back. Validation diagnoses that retained orphan under REQ-RAP-0016.
+- [ ] Copy record to record_id; take repo_id from the importing repository's identity.json URN; copy the other entry fields directly. Copy verified_record_hash to record_hash, preserving the team's baseline. repo_commit is the importing repository commit. source_file is the repository-relative pointer-file path; source_mtime preserves the source timestamp in UTC ISO 8601 form without losing filesystem precision. id uniquely identifies the pointer row, and multiple rows may share record_id and repo_id.
+- [ ] Maintain an imported-pointer inventory per repo_id. On deliberate re-import of A, insert new rows, update changed rows and delete only A's previously imported pointer rows absent from the current pointer inventory. Preserve retained pointer identities and leave all B rows and provenance untouched, including when B points to the same record. List each committed pointer-row deletion by pointer id, record_id and repo_id in the import report; no removals is an explicit empty list. Invalidate matches only for removed or changed pointers. Apply the import atomically with the record inventory in REQ-RAP-0006; no whole-database deletion is part of a per-repository import. Record deletion proceeds even when another repository's pointer targets it. Keep that pointer row unchanged and list it as a newly orphaned pointer in the importing repository's report, including pointer id, owner and missing target; later validation of the pointer owner reports DANGLING_REFERENCE.
+- [ ] The Raptor-produced JSON index exposes an implementation_pointers array with the same row fields and reference semantics. SQLite and index consumers observe the same pointer set. At import, stamp both outputs with a per-repository sources list of {path, sha256} and the repository commit. Each path is repository-relative and each digest is SHA-256 of the raw file bytes. The list covers the current sources.toml record selection and pointer files, sorted by path; added or removed selected paths change the list. The read-only freshness check in REQ-RAP-0017 consumes this stamp. The identity and source-selection configuration follow [docs/configuration.md](configuration.md). A missing target record produces DANGLING_REFERENCE at import, naming the pointer entry, record id and source field, rather than silently discarding it. Existing req/dec record import behavior is preserved.
+- [ ] Deterministic fixture tests import two repositories, repeat one import, remove one entry and attempt an unknown REQ and ADR target. Check all columns, isolation by repo_id, target membership for newly imported entries and equivalent DB/index rows. Include A removing a record still targeted by B: A's import succeeds and reports the newly orphaned B pointer, B's row remains identical, and validating B diagnoses that pointer as DANGLING_REFERENCE. Set all source mtimes through os.utime; compare ordered results, not database page layout or wall time.
+
+
+## REQ-RAP-0015: Regenerate matches from named query captures
+
+**Status:** Proposed  
+
+### Requirement Statement
+
+**MUST statements:**
+
+- Raptor MUST regenerate implementation_matches by executing the pointer queries at the requested commit.
+**MUST NOT statements:**
+
+- Raptor MUST NOT accept match rows as source input.
+
+### Rationale
+
+Match rows are only produced by running the queries. They are derived evidence, not maintained pointers. They support locating all implementation spans for a record and detecting overlap between records. Teams edit pointer files when code moves across files or crates; tools regenerate match rows and never treat hand edits as authoritative.
+
+### Success Criteria
+
+**Acceptance Criteria:**
+
+- [ ] The generated implementation_matches table has pointer_id referencing implementation_pointers(id), commit, file, start_byte, end_byte and node_hash. commit identifies the code snapshot queried; file is repository-relative. start_byte is inclusive and end_byte exclusive in UTF-8 source bytes. node_hash is SHA-256 of the exact captured bytes, without record-text normalisation. No manually supplied match rows are accepted as source input.
+- [ ] Run each pointer query with its language against path_glob at the requested repository commit. Produce rows only for capture, ordered by pointer id, file and byte span; identical capture spans for one pointer are emitted once. Helper captures other than the named capture are excluded. Regeneration replaces that pointer's derived matches for the requested commit and preserves the pointer's committed record_hash baseline. A different commit is never represented as a match at the requested commit.
+- [ ] Deterministic tests use a fixed fixture Git repository with two known commits and fixed source files. Run a query with a helper capture and a named implementation capture, verify exact byte spans and node hashes, move the node within a file at the second commit and regenerate. Check current spans, commit identity, removal of obsolete spans for the regenerated snapshot, retained matches for other pointers and rejection of a manually supplied match row. Set mtimes explicitly using os.utime; do not sleep or fetch moving branches.
+
+
+## REQ-RAP-0016: Validate implementation queries through raptor-cli
+
+**Status:** Proposed  
+
+### Requirement Statement
+
+**MUST statements:**
+
+- The raptor-cli subcommand raptor implements validate MUST report a validation result for each selected pointer.
+- raptor implements validate MUST exit nonzero when any selected pointer is not OK.
+- raptor implements validate MUST leave pointer files unchanged.
+
+### Rationale
+
+The integration branch already contains a Rust CLI, so this is a real raptor-cli subcommand rather than a speculative shell name. Validation diagnoses stale queries while teams keep authority over pointer edits and verification baselines.
+
+### Success Criteria
+
+**Acceptance Criteria:**
+
+- [ ] Add implements validate to the existing Rust raptor-cli binary. Optional --repo <id> filters by repo_id URN and --record <id> by record_id; together they intersect. Without filters, select every imported pointer. Report pointer id, record id, repo id, result and current normalised record hash; use null for the current hash when the target record is absent. Print structured JSON using the existing CLI output/error conventions; an empty valid selection returns an empty result set, not invented pointer results.
+- [ ] Results are DANGLING_REFERENCE when an imported pointer's target record no longer exists; OK when the named capture meets expect; NO_MATCH when no named capture occurs in path_glob or anywhere else in that repository; MOVED when the scoped query has zero named captures but the same query captures elsewhere in the repository; AMBIGUOUS when exactly_one has more than one distinct scoped capture; RECORD_CHANGED when the current record hash differs from record_hash; INVALID_QUERY when the query does not parse for language. at_least_one accepts any positive scoped count. For MOVED, include candidate paths and a suggested path_glob; never apply it.
+- [ ] Use this precedence for one primary result per pointer: DANGLING_REFERENCE, then INVALID_QUERY, then RECORD_CHANGED, then scoped count results (OK or AMBIGUOUS), then MOVED or NO_MATCH for a zero scoped count. Show the current record hash, including for RECORD_CHANGED, so the team can re-verify and paste it into verified_record_hash. Validation never changes that field. Preserve invalid-query diagnostics and match provenance; no result claims verification of the code against the record's meaning.
+- [ ] An all-OK selection exits zero; any non-OK result exits nonzero. Missing checkout or unreadable input is a typed CLI error with nonzero exit, not OK. The tool is intended for CI and pre-commit; moving a file without updating path_glob therefore fails validation and reports a manual remedy.
+- [ ] Deterministic tests use fixed fixture repositories for each of the seven results, both expect values, each filter and their intersection, an empty selection, repeated captures and concurrent applicable failure conditions to test precedence. Compare pointer-file bytes before/after. Include a retained B pointer whose A-owned target was removed: validation emits DANGLING_REFERENCE with current_record_hash null, preserves B's row and source pointer, and exits nonzero. Fix source mtimes with os.utime and commits with fixture data; no sleeps, live network or wall-clock assumptions.
+
+
+## REQ-RAP-0017: Detect stale derived pointer databases
+
+**Status:** Proposed  
+
+### Requirement Statement
+
+**MUST statements:**
+
+- Raptor MUST determine database staleness from source digests and the records repository commit.
+- A regenerated Raptor database MUST be rebuilt from its source inputs.
+- raptor implements freshness MUST report a typed freshness result for the records repository.
+
+**MUST NOT statements:**
+
+- Raptor MUST NOT regenerate a database automatically.
+
+### Rationale
+
+A clone or checkout can change every mtime without changing source content, so timestamp-based freshness would give false stale results. Source digests plus the records repository commit give a clock-free check. Q14 is CLOSED by Rand's decision, relayed by arch-ai on 2 Dec at 19:02 PT: REPORT stale, never regenerate automatically. The freshness check reports state without changing the database; runtime staleness is not authority to delete or rebuild it. Explicit imports synchronize only their owning repository inventories. An explicitly requested regeneration remains a separate operation.
+
+### Success Criteria
+
+**Acceptance Criteria:**
+
+- [ ] Use exactly the REQ-RAP-0014 source set: the records selected by .raptor/sources.toml plus the pointer files under .raptor/implements/. Recompute its path/SHA-256 list in path order and compare it with the stamped sources=[{path,sha256}] in the selected index or DB, together with the records repository working-tree HEAD. Do not add identity/configuration files or queried code inputs to that set. Follow [docs/configuration.md](configuration.md) to obtain the selection. The compared commit is not the code revision supplied for an implementation review. Mtimes, clocks and generation age do not affect freshness.
+- [ ] Expose a read-only raptor-cli subcommand: raptor implements freshness --records-root <path> with exactly one of --index <path> or --db <path>. The records root identifies the repository whose source selection and working-tree HEAD are checked. Return a JSON freshness result with repo_id, state (fresh or stale), differing_paths, recorded_commit and current_commit. Added, removed, unreadable or digest-changed selected paths are stale; a commit mismatch is stale even when differing_paths is empty. Fresh exits zero; stale exits nonzero. Invalid snapshot format or an unreadable snapshot is a typed input diagnostic, not a fresh result.
+- [ ] The check only reads the selected Raptor snapshot and current source bytes/HEAD. It never writes a pointer, changes verified_record_hash, edits the DB in place or regenerates it. An implementation consumer can map its stale result to its own typed refusal. The runtime follows the same REPORT policy: report stale with a regeneration instruction, never delete or rebuild automatically. SQLite and JSON inputs with the same stamp yield the same freshness state and differences.
+- [ ] The SQLite database is derived: a separately requested manual regeneration rebuilds it from source inputs; records, pointer rows and match rows are never hand-edited in place. Deliberate per-repository imports apply only the inventory delta under REQ-RAP-0006 and REQ-RAP-0014, preserving other repositories rather than deleting all rows. The freshness check does not perform this operation. Staleness is per importing records repository; an unchanged repository is not stale merely because another was imported. Pointer source_mtime remains provenance, not a freshness criterion.
+- [ ] Deterministic tests use fixed source/index/DB fixtures and fixed commits. Assert changed mtimes with unchanged bytes are fresh; changed bytes with preserved mtimes are stale; selected-path additions/removals and HEAD changes are stale. Set mtimes using os.utime, never sleep or use wall time. Test a records HEAD distinct from the code-review revision, both snapshot formats, malformed input and repeated read-only checks. Verify DB and source files byte-identical before/after and no regeneration call. Test the decided REPORT behavior: stale yields a typed stale result and no database deletion, rebuild, source write or implicit regeneration call. A separate explicit import may apply only its repository inventory delta.
+
+### Implementation Notes
+
+Q14 CLOSED — REPORT stale, never regenerate automatically (Rand via arch-ai, 2 Dec 19:02 PT). The digest-plus-commit stamp is accepted; mtimes are provenance only.
