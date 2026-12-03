@@ -1,6 +1,13 @@
 # raptor
 Requirements, architecture, plan, test, observability and reporting system for AI agent access
 
+## Where records live (owner direction, 2 Dec 2026)
+
+- **Today:** each repository keeps its records (REQ, NFR, ADR) as Markdown under `docs/<crate>/`. Raptor imports them into a SQLite database, and queries run against that database. A repository's `.raptor/` folder holds only Raptor configuration (identity, sources, routing, aliases), never records.
+- **Long term:** records will not be in the repository. They live in Dolt and are checked out into a local SQLite database with the same schema as today's import database.
+- **For consumers** (judge-jev, plan-anchor, atm-bd and others): read records through Raptor's SQLite database, not by parsing `docs/` directly. That way the move to Dolt doesn't change any consumer.
+- **Implementation pointers** (the sitr queries that locate the code implementing a record) are Raptor data keyed by record ID. For now they live in `.raptor/`, and later possibly in the database. Their use goes beyond one checker: finding all code for a record across repositories, and seeing where requirements overlap.
+
 ## Documentation import
 
 Install the two Python dependencies before running the extractor:
