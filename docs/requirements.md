@@ -141,19 +141,24 @@ Giving agents proper context is the purpose of the product.
 
 ## REQ-RAP-0006: Import from existing Markdown
 
-**Status:** Draft  
+**Status:** Proposed  
 
 ### Requirement Statement
 
 **MUST statements:**
 
-- Each existing Markdown corpus MUST be imported once by standalone scripts.
+- Raptor MUST import configured Markdown corpora into SQLite.
 - The output MUST be a SQLite database containing every item and header
   field the corpora have.
+- Re-importing a repository MUST remove its previously imported records absent from its current record inventory.
+- Re-importing a repository MUST preserve records owned by other repositories.
+- Each import report MUST list the records removed by that import.
 - Source documents MUST be corrected in their own repository rather than
   worked around in the import scripts.
 
 ### Rationale
+
+Rand's per-repository inventory ruling, relayed by arch-ai on 2 Dec, replaces one-time corpus import: compare the importing repository's stored inventory with its current source selection. Apply that repository's delta rather than deleting the whole database, so imports do not erase another repository's work.
 
 The SQLite database is the test fixture for the product. There are several
 source repositories; none is named in this repository.
@@ -164,6 +169,8 @@ source repositories; none is named in this repository.
 
 - [ ] The SQLite database holds every item and header field the corpus has.
 - [ ] The scripts contain no rule specific to one repository.
+- [ ] Persist a per-repository inventory of imported record identities and ownership alongside the schema-defined rows. On re-import, insert new records, update changed records and delete only the importing repository's previously imported records that are absent from its current configured inventory. Leave other repositories' records and provenance unchanged. The import report lists each committed deletion by record id and owning repo_id; an empty deletion set is an explicit empty list. This is a deliberate import, not automatic regeneration on stale.
+- [ ] With two fixed repositories, import A and B, remove one unreferenced record from A and re-import A. Verify A's removed record is absent and listed in its report, its retained record remains, and B's rows are identical. Repeat without changes to get no deletions. Apply inventory changes atomically; a dangling cross-repository reference produces DANGLING_REFERENCE rather than deleting another repository's rows or persisting an invalid reference. Use fixed source fixtures and os.utime values with no sleeps or wall-clock dependence.
 
 ## REQ-RAP-0007: Per-repository `.raptor/` folder
 
@@ -386,7 +393,9 @@ Pointer configuration belongs to Raptor, not each consumer. An array of tables i
 **MUST statements:**
 
 - Raptor MUST import each valid pointer entry into implementation_pointers.
-- Re-importing a repository MUST replace only that repository's pointer rows.
+- Re-importing a repository MUST remove its pointer rows absent from its current pointer inventory.
+- Re-importing a repository MUST preserve pointer rows owned by other repositories.
+- Each import report MUST list the pointer rows removed by that import.
 - Raptor MUST diagnose a pointer whose record is absent from the imported record database.
 
 ### Rationale
@@ -399,7 +408,7 @@ Current raptor-schema emits req and dec tables, not an artifacts table. Pointers
 
 - [ ] Extend raptor-schema's generated SQLite schema alongside the existing req and dec tables. implementation_pointers has exactly these columns: id (primary key), record_id, repo_id, path_glob, language, query, capture, expect, kind, repo_commit, record_hash, source_file and source_mtime. record_id has enforced reference membership in existing req(id) or dec(id); do not invent an artifacts table or replace the existing canonical tables. The physical referential-integrity mechanism is an implementation detail; a dangling reference cannot be persisted.
 - [ ] Copy record to record_id; take repo_id from the importing repository's identity.json URN; copy the other entry fields directly. Copy verified_record_hash to record_hash, preserving the team's baseline. repo_commit is the importing repository commit. source_file is the repository-relative pointer-file path; source_mtime preserves the source timestamp in UTC ISO 8601 form without losing filesystem precision. id uniquely identifies the pointer row, and multiple rows may share record_id and repo_id.
-- [ ] Re-import repository A with changed and removed entries while repository B points to the same record. Only A's pointer set is replaced; B's rows and provenance remain unchanged. Associated matches for replaced pointers are invalidated, never left dangling. This is semantic replacement in the regenerated derived database, not permission to hand-edit a DB in place.
+- [ ] Maintain an imported-pointer inventory per repo_id. On deliberate re-import of A, insert new rows, update changed rows and delete only A's previously imported pointer rows absent from the current pointer inventory. Preserve retained pointer identities and leave all B rows and provenance untouched, including when B points to the same record. List each committed pointer-row deletion by pointer id, record_id and repo_id in the import report; no removals is an explicit empty list. Invalidate matches only for removed or changed pointers. Apply the import atomically with the record inventory in REQ-RAP-0006; no whole-database deletion is part of a per-repository import.
 - [ ] The Raptor-produced JSON index exposes an implementation_pointers array with the same row fields and reference semantics. SQLite and index consumers observe the same pointer set. At import, stamp both outputs with a per-repository sources list of {path, sha256} and the repository commit. Each path is repository-relative and each digest is SHA-256 of the raw file bytes. The list covers the current sources.toml record selection and pointer files, sorted by path; added or removed selected paths change the list. The read-only freshness check in REQ-RAP-0017 consumes this stamp. The identity and source-selection configuration follow [docs/configuration.md](configuration.md). A missing target record produces DANGLING_REFERENCE at import, naming the pointer entry, record id and source field, rather than silently discarding it. Existing req/dec record import behavior is preserved.
 - [ ] Deterministic fixture tests import two repositories, repeat one import, remove one entry and attempt an unknown REQ and ADR target. Check all columns, isolation by repo_id, referential integrity and equivalent DB/index rows. Set all source mtimes through os.utime; compare ordered results, not database page layout or wall time.
 
@@ -471,11 +480,11 @@ The integration branch already contains a Rust CLI, so this is a real raptor-cli
 
 **MUST NOT statements:**
 
-- raptor implements freshness MUST NOT regenerate a database.
+- Raptor MUST NOT regenerate a database automatically.
 
 ### Rationale
 
-A clone or checkout can change every mtime without changing source content, so timestamp-based freshness would give false stale results. Source digests plus the records repository commit give a clock-free check. The read-only freshness subcommand explicitly reports state and never regenerates; Q14 remains OPEN for what Raptor itself does when its normal runtime encounters a stale DB. Rand still chooses report-versus-auto-regenerate behavior there.
+A clone or checkout can change every mtime without changing source content, so timestamp-based freshness would give false stale results. Source digests plus the records repository commit give a clock-free check. Q14 is CLOSED by Rand's decision, relayed by arch-ai on 2 Dec at 19:02 PT: REPORT stale, never regenerate automatically. The freshness check reports state without changing the database; runtime staleness is not authority to delete or rebuild it. Explicit imports synchronize only their owning repository inventories. An explicitly requested regeneration remains a separate operation.
 
 ### Success Criteria
 
@@ -483,10 +492,10 @@ A clone or checkout can change every mtime without changing source content, so t
 
 - [ ] Use exactly the REQ-RAP-0014 source set: the records selected by .raptor/sources.toml plus the pointer files under .raptor/implements/. Recompute its path/SHA-256 list in path order and compare it with the stamped sources=[{path,sha256}] in the selected index or DB, together with the records repository working-tree HEAD. Do not add identity/configuration files or queried code inputs to that set. Follow [docs/configuration.md](configuration.md) to obtain the selection. The compared commit is not the code revision supplied for an implementation review. Mtimes, clocks and generation age do not affect freshness.
 - [ ] Expose a read-only raptor-cli subcommand: raptor implements freshness --records-root <path> with exactly one of --index <path> or --db <path>. The records root identifies the repository whose source selection and working-tree HEAD are checked. Return a JSON freshness result with repo_id, state (fresh or stale), differing_paths, recorded_commit and current_commit. Added, removed, unreadable or digest-changed selected paths are stale; a commit mismatch is stale even when differing_paths is empty. Fresh exits zero; stale exits nonzero. Invalid snapshot format or an unreadable snapshot is a typed input diagnostic, not a fresh result.
-- [ ] The check only reads the selected Raptor snapshot and current source bytes/HEAD. It never writes a pointer, changes verified_record_hash, edits the DB in place or regenerates it. An implementation consumer can map its stale result to its own typed refusal. This explicitly read-only operation does not decide Q14's general Raptor runtime policy. SQLite and JSON inputs with the same stamp yield the same freshness state and differences.
-- [ ] The SQLite database is derived: a separate regeneration deletes/replaces and rebuilds it from source inputs; records, pointer rows and match rows are never hand-edited in place. The freshness check does not perform this operation. Staleness is per importing records repository; an unchanged repository is not stale merely because another was imported. Pointer source_mtime remains provenance, not a freshness criterion.
-- [ ] Deterministic tests use fixed source/index/DB fixtures and fixed commits. Assert changed mtimes with unchanged bytes are fresh; changed bytes with preserved mtimes are stale; selected-path additions/removals and HEAD changes are stale. Set mtimes using os.utime, never sleep or use wall time. Test a records HEAD distinct from the code-review revision, both snapshot formats, malformed input and repeated read-only checks. Verify DB and source files byte-identical before/after and no regeneration call. Test typed detection only; Q14 runtime handling remains undecided.
+- [ ] The check only reads the selected Raptor snapshot and current source bytes/HEAD. It never writes a pointer, changes verified_record_hash, edits the DB in place or regenerates it. An implementation consumer can map its stale result to its own typed refusal. The runtime follows the same REPORT policy: report stale with a regeneration instruction, never delete or rebuild automatically. SQLite and JSON inputs with the same stamp yield the same freshness state and differences.
+- [ ] The SQLite database is derived: a separately requested manual regeneration rebuilds it from source inputs; records, pointer rows and match rows are never hand-edited in place. Deliberate per-repository imports apply only the inventory delta under REQ-RAP-0006 and REQ-RAP-0014, preserving other repositories rather than deleting all rows. The freshness check does not perform this operation. Staleness is per importing records repository; an unchanged repository is not stale merely because another was imported. Pointer source_mtime remains provenance, not a freshness criterion.
+- [ ] Deterministic tests use fixed source/index/DB fixtures and fixed commits. Assert changed mtimes with unchanged bytes are fresh; changed bytes with preserved mtimes are stale; selected-path additions/removals and HEAD changes are stale. Set mtimes using os.utime, never sleep or use wall time. Test a records HEAD distinct from the code-review revision, both snapshot formats, malformed input and repeated read-only checks. Verify DB and source files byte-identical before/after and no regeneration call. Test the decided REPORT behavior: stale yields a typed stale result and no database deletion, rebuild, source write or implicit regeneration call. A separate explicit import may apply only its repository inventory delta.
 
 ### Implementation Notes
 
-Q14: report a stale DB or automatically regenerate it? OPEN — Rand decides. No default behavior is authorised by this record.
+Q14 CLOSED — REPORT stale, never regenerate automatically (Rand via arch-ai, 2 Dec 19:02 PT). The digest-plus-commit stamp is accepted; mtimes are provenance only.
