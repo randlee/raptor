@@ -95,7 +95,7 @@ pub fn check(records_root: &Path, snapshot: &Snapshot) -> Result<Freshness, CliE
     })
 }
 
-fn repository_id(root: &Path) -> Result<String, CliError> {
+pub(crate) fn repository_id(root: &Path) -> Result<String, CliError> {
     let path = root.join(".raptor/identity.json");
     let text = fs::read_to_string(&path)
         .map_err(|error| CliError::input("IDENTITY_UNREADABLE", &path, error))?;

@@ -18,13 +18,29 @@ from pathlib import Path
 if __package__:
     from .diagnostics import format_text
     from .import_corpus import build_index, inventory
-    from .pointers import CONTRACT, parse_repository, record_identifier, pointer_files, rules
+    from .pointers import (
+        CONTRACT,
+        parse_repository,
+        pointer_files,
+        record_hash,
+        record_identifier,
+        record_section,
+        rules,
+    )
     from .schema_json import schemas
     from .sqlite_records import dump, ensure_schema, upsert
 else:
     from diagnostics import format_text
     from import_corpus import build_index, inventory
-    from pointers import CONTRACT, parse_repository, record_identifier, pointer_files, rules
+    from pointers import (
+        CONTRACT,
+        parse_repository,
+        pointer_files,
+        record_hash,
+        record_identifier,
+        record_section,
+        rules,
+    )
     from schema_json import schemas
     from sqlite_records import dump, ensure_schema, upsert
 
@@ -80,6 +96,21 @@ def source_stamp(root):
     )
 
 
+def record_hashes(root, records):
+    """Normalised record-text SHA-256 for every imported record, from its source section."""
+    key = record_identifier()
+    wanted = {row[key] for table in record_tables() for row in records.get(table, [])}
+    selection = tomllib.loads((root / ".raptor/sources.toml").read_text())
+    hashes = {}
+    for path in inventory(root, selection):
+        text = path.read_text(encoding="utf-8")
+        for record_id in wanted - set(hashes):
+            section = record_section(text, record_id)
+            if section is not None:
+                hashes[record_id] = record_hash(section)
+    return hashes
+
+
 def snapshot(connection):
     """Every row a consumer may read, in deterministic order; the JSON index payload."""
     connection.row_factory = sqlite3.Row
@@ -116,7 +147,7 @@ def pointer_issue(policy, row, rule, message, fix):
     )
 
 
-def apply(connection, repo_id, commit, records, pointer_rows, stamp):
+def apply(connection, repo_id, commit, records, hashes, pointer_rows, stamp):
     """Apply one repository's delta inside the caller's transaction; return report parts."""
     policy, issues, key = rules(), [], record_identifier()
     current = {row[key] for table in record_tables() for row in records.get(table, [])}
@@ -139,9 +170,10 @@ def apply(connection, repo_id, commit, records, pointer_rows, stamp):
         connection.execute("DELETE FROM record_inventory WHERE record_id = ?", (record_id,))
     upsert(connection, records)
     connection.executemany(
-        "INSERT INTO record_inventory (record_id, repo_id) VALUES (?, ?) "
-        "ON CONFLICT(record_id) DO NOTHING",
-        [(record_id, repo_id) for record_id in sorted(current)],
+        "INSERT INTO record_inventory (record_id, repo_id, record_hash) VALUES (?, ?, ?) "
+        "ON CONFLICT(record_id) DO UPDATE SET record_hash = excluded.record_hash "
+        "WHERE repo_id = excluded.repo_id",
+        [(record_id, repo_id, hashes[record_id]) for record_id in sorted(current)],
     )
 
     previous = {
@@ -175,6 +207,10 @@ def apply(connection, repo_id, commit, records, pointer_rows, stamp):
                 f"import {row['record_id']} first or correct record in entry {row['_entry']}",
             ))
             continue
+        if changed:
+            connection.execute(
+                "DELETE FROM implementation_matches WHERE pointer_id = ?", (row[POINTER_KEY],)
+            )
         values = [row[column] for column in POINTER_COLUMNS]
         updates = ", ".join(f"{column} = excluded.{column}" for column in POINTER_COLUMNS[1:])
         connection.execute(
@@ -225,7 +261,8 @@ def import_repository(root, database, index=None):
             connection.execute("BEGIN IMMEDIATE")
             try:
                 parts, issues = apply(
-                    connection, repo_id, commit, records, pointer_rows, source_stamp(root)
+                    connection, repo_id, commit, records, record_hashes(root, records),
+                    pointer_rows, source_stamp(root),
                 )
                 if issues:
                     connection.execute("ROLLBACK")

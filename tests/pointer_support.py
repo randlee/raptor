@@ -6,7 +6,7 @@ import sqlite3
 import subprocess
 from pathlib import Path
 
-from corpus_support import ROOT, run
+from corpus_support import ROOT, load_run, run
 
 MTIME_NS = 1_767_225_600_123_456_789
 HASH = "a" * 64
@@ -109,3 +109,19 @@ def rows(database, table, where="", params=()):
 
 def file_bytes(database):
     return Path(database).read_bytes()
+
+
+def raptor_binary():
+    """The built raptor CLI; CI builds it before pytest, so absence is a failure."""
+    name = "raptor.exe" if os.name == "nt" else "raptor"
+    path = Path(os.environ.get("RAPTOR_BIN", ROOT / "target" / "debug" / name))
+    assert path.is_file(), f"build the CLI first: cargo build -p raptor-cli ({path})"
+    return path
+
+
+def raptor(*args):
+    result = subprocess.run(
+        [str(raptor_binary()), *map(str, args)],
+        capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
+    )
+    return result.returncode, json.loads(result.stdout)

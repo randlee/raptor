@@ -20,7 +20,7 @@ pub use error::{Error, ErrorCategory, ItemIndex, RecordPosition, TableId};
 pub use inventory::Summary;
 pub use metadata::FieldScope;
 pub use normative::{ModalMismatch, modal_mismatch};
-pub use provenance::{POINTER_COLUMNS, POINTER_EXPECT, POINTER_KIND};
+pub use provenance::{MATCH_COLUMNS, POINTER_COLUMNS, POINTER_EXPECT, POINTER_KIND};
 pub use rule::Rule;
 pub use schema::{
     Alternative, Alternatives, CheckItem, Consequences, Context, Date, Decision, DecisionRationale,

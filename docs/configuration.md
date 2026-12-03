@@ -70,3 +70,9 @@ index with the repository's source digests and HEAD. `repo_id` comes from
 `identity.json`. `raptor implements freshness --records-root <repo>
 (--index <path> | --db <path>)` reports, read-only, whether that stamp still
 matches the repository.
+`raptor implements validate --db <path> --repo-root <checkout>... [--repo <id>]
+[--record <id>]` checks every selected pointer against working-tree code and
+never writes. `raptor implements matches --db <path> --repo-root <checkout>
+--commit <rev> [--record <id>]` regenerates the derived
+`implementation_matches` rows for that commit. Queries use tree-sitter query
+syntax (as sitr does); supported languages are `rust` and `python`.

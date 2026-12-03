@@ -1,6 +1,12 @@
+mod code_tree;
+mod engine;
 mod freshness;
+mod matches;
 mod output;
+mod pointer_store;
+mod scan;
 mod selection;
+mod validate;
 
 use clap::{ArgGroup, Args, Parser, Subcommand};
 use std::{path::PathBuf, process::ExitCode};
@@ -30,6 +36,42 @@ enum Command {
 enum Implements {
     /// Report, read-only, whether a snapshot matches the records repository's sources and HEAD.
     Freshness(FreshnessArgs),
+    /// Validate imported pointers against working-tree code; never writes pointers.
+    Validate(ValidateArgs),
+    /// Regenerate derived implementation_matches by running queries at a commit.
+    Matches(MatchesArgs),
+}
+
+#[derive(Args)]
+struct ValidateArgs {
+    /// The Raptor SQLite database holding imported pointers.
+    #[arg(long)]
+    db: PathBuf,
+    /// Checkout of a pointer-owning repository (repeat per repository).
+    #[arg(long = "repo-root")]
+    repo_roots: Vec<PathBuf>,
+    /// Select pointers owned by this repo_id URN.
+    #[arg(long)]
+    repo: Option<String>,
+    /// Select pointers targeting this record id.
+    #[arg(long)]
+    record: Option<String>,
+}
+
+#[derive(Args)]
+struct MatchesArgs {
+    /// The Raptor SQLite database holding imported pointers.
+    #[arg(long)]
+    db: PathBuf,
+    /// Checkout of the pointer-owning repository.
+    #[arg(long = "repo-root")]
+    repo_root: PathBuf,
+    /// The code commit to query.
+    #[arg(long)]
+    commit: String,
+    /// Restrict regeneration to pointers targeting this record id.
+    #[arg(long)]
+    record: Option<String>,
 }
 
 #[derive(Args)]
@@ -46,26 +88,58 @@ struct FreshnessArgs {
     db: Option<PathBuf>,
 }
 
+fn emit<T: serde::Serialize>(
+    result: Result<T, output::CliError>,
+    failed: impl Fn(&T) -> bool,
+) -> ExitCode {
+    match result {
+        Ok(value) => {
+            print_json(&value);
+            ExitCode::from(u8::from(failed(&value)))
+        }
+        Err(error) => {
+            print_json(&serde_json::json!({ "error": error }));
+            ExitCode::from(2)
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
         None => ExitCode::SUCCESS,
+        Some(Command::Implements(Implements::Validate(args))) => emit(
+            validate::run(
+                &args.db,
+                &args.repo_roots,
+                args.repo.as_deref(),
+                args.record.as_deref(),
+            ),
+            |report| {
+                report
+                    .results
+                    .iter()
+                    .any(|item| item.result != validate::Outcome::Ok)
+            },
+        ),
+        Some(Command::Implements(Implements::Matches(args))) => emit(
+            matches::regenerate(
+                &args.db,
+                &args.repo_root,
+                &args.commit,
+                args.record.as_deref(),
+            ),
+            matches::Report::failed,
+        ),
         Some(Command::Implements(Implements::Freshness(args))) => {
             let snapshot = match (args.index, args.db) {
                 (Some(index), _) => Snapshot::Index(index),
                 (_, Some(db)) => Snapshot::Db(db),
                 (None, None) => unreachable!("clap requires exactly one snapshot"),
             };
-            match freshness::check(&args.records_root, &snapshot) {
-                Ok(result) => {
-                    print_json(&result);
-                    ExitCode::from(u8::from(result.state == State::Stale))
-                }
-                Err(error) => {
-                    print_json(&serde_json::json!({ "error": error }));
-                    ExitCode::from(2)
-                }
-            }
+            emit(freshness::check(&args.records_root, &snapshot), |result| {
+                result.state == State::Stale
+            })
         }
     }
 }

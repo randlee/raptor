@@ -22,6 +22,9 @@ serde_json.workspace = true
 rusqlite.workspace = true
 sha2.workspace = true
 toml.workspace = true
+tree-sitter.workspace = true
+tree-sitter-rust.workspace = true
+tree-sitter-python.workspace = true
 
 [dev-dependencies]
 raptor-schema.workspace = true

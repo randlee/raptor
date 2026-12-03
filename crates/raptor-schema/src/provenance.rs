@@ -22,6 +22,25 @@ pub const POINTER_COLUMNS: [&str; 13] = [
     "source_mtime",
 ];
 
+/// Exact column order of the derived `implementation_matches` (REQ-RAP-0015).
+pub const MATCH_COLUMNS: [&str; 6] = [
+    "pointer_id",
+    "commit",
+    "file",
+    "start_byte",
+    "end_byte",
+    "node_hash",
+];
+
+const MATCH_COLUMNS_DDL: [&str; 6] = [
+    "pointer_id TEXT NOT NULL REFERENCES implementation_pointers(id) ON DELETE CASCADE",
+    "\"commit\" TEXT NOT NULL CHECK (\"commit\" <> '')",
+    "file TEXT NOT NULL CHECK (file <> '')",
+    "start_byte INTEGER NOT NULL CHECK (start_byte >= 0)",
+    "end_byte INTEGER NOT NULL CHECK (end_byte >= start_byte)",
+    "node_hash TEXT NOT NULL CHECK (length(node_hash) = 64 AND node_hash NOT GLOB '*[^0-9a-f]*')",
+];
+
 /// Allowed `expect` values.
 pub const POINTER_EXPECT: [&str; 2] = ["exactly_one", "at_least_one"];
 /// Allowed `kind` values.
@@ -50,8 +69,14 @@ pub(crate) fn ddl() -> String {
     [
         format!("CREATE TABLE implementation_pointers ({columns});"),
         "CREATE TABLE record_inventory (record_id TEXT NOT NULL PRIMARY KEY, \
-         repo_id TEXT NOT NULL CHECK (repo_id <> ''));"
+         repo_id TEXT NOT NULL CHECK (repo_id <> ''), \
+         record_hash TEXT NOT NULL CHECK (length(record_hash) = 64));"
             .to_owned(),
+        format!(
+            "CREATE TABLE implementation_matches ({}, \
+             PRIMARY KEY (pointer_id, \"commit\", file, start_byte, end_byte));",
+            MATCH_COLUMNS_DDL.join(", ")
+        ),
         "CREATE TABLE source_stamps (repo_id TEXT NOT NULL PRIMARY KEY, \
          repo_commit TEXT NOT NULL, sources TEXT NOT NULL CHECK (json_valid(sources)));"
             .to_owned(),

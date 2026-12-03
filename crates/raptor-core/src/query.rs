@@ -1,8 +1,7 @@
 //! Seam for executing implementation-pointer queries (REQ-RAP-0015/0016).
 //!
-//! No engine is implemented yet: the tree-sitter dependency awaits an owner
-//! ruling. Match regeneration and `raptor implements validate` are written
-//! against this trait so the engine can be supplied without changing them.
+//! Match regeneration and `raptor implements validate` are written against
+//! this trait; raptor-cli supplies the tree-sitter engine.
 
 use std::fmt;
 
@@ -42,6 +41,10 @@ impl std::error::Error for QueryError {}
 
 /// Executes a query, passed unchanged, against one source file.
 pub trait QueryEngine {
+    /// File extensions (without `.`) of the language's source files, or `None`
+    /// when the engine has no grammar for it.
+    fn extensions(&self, language: &str) -> Option<&'static [&'static str]>;
+
     /// Every capture of every match, in engine order; callers filter by name.
     fn captures(
         &self,

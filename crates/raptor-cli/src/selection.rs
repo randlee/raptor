@@ -96,7 +96,7 @@ fn matches_any(relative: &str, patterns: &[String]) -> bool {
 }
 
 /// Python `fnmatch.fnmatchcase`: `*` spans `/`, `?` one byte, `[...]`/`[!...]` sets.
-fn fnmatch(text: &[u8], pattern: &[u8]) -> bool {
+pub(crate) fn fnmatch(text: &[u8], pattern: &[u8]) -> bool {
     match pattern.split_first() {
         None => text.is_empty(),
         Some((b'*', rest)) => (0..=text.len()).any(|skip| fnmatch(&text[skip..], rest)),

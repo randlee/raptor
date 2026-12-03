@@ -1,0 +1,14 @@
+schema_version = "1.0.0"
+
+[[sources]]
+root = "docs"
+include = ["requirements.md", "adr/*.md", "**/*.md"]
+exclude = ["drafts/*", "deep/er/skip-*.md"]
+
+[[sources]]
+root = "notes"
+include = ["n?.md", "[ab]*.md"]
+
+[[sources]]
+root = "absent"
+include = ["**/*.md"]
