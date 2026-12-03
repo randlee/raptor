@@ -1,9 +1,9 @@
 # Raptor Requirements
 
-**ID Range:** REQ-RAP-0001 through REQ-RAP-0017  
+**ID Range:** REQ-RAP-0001 through REQ-RAP-0020  
 **Status:** Draft  
 **Created:** 2026-09-22  
-**Last Updated:** 2026-12-02  
+**Last Updated:** 2026-12-03  
 **Owner:** Rand Lee  
 **Version:** 0.2.0  
 
@@ -498,3 +498,80 @@ A clone or checkout can change every mtime without changing source content, so t
 ### Implementation Notes
 
 Q14 CLOSED — REPORT stale, never regenerate automatically (Rand via arch-ai, 2 Dec 19:02 PT). The digest-plus-commit stamp is accepted; mtimes are provenance only.
+
+
+## REQ-RAP-0018: Designate hot-path implementation pointers
+
+**Status:** Proposed  
+
+### Requirement Statement
+
+**MUST statements:**
+
+- Raptor MUST retain the hot-path designation when importing a pointer.
+- Raptor MUST reject a hot-path designation whose target is not an NFR.
+
+### Rationale
+
+Rand Q18/Q27 require pinned hot functions linked to their performance NFR. An optional boolean is the minimal extension of the existing pointer format; a role enum would duplicate kind and introduce unnecessary states. jj-lead approved this field, NFR target and identity rule after PR #109. No ADR is needed for this small metadata extension.
+
+### Success Criteria
+
+**Acceptance Criteria:**
+
+- [ ] Extend the REQ-RAP-0013 pointer TOML field set with exactly one optional boolean, hot_path. Missing and false both mean not hot; true designates a hot path. All existing required fields and other unknown-field checks remain. Mirror the designation into implementation_pointers and the produced index as hot_path (SQLite boolean representation, JSON boolean), including false when omitted. Do not change pointer identity when the flag changes, and do not overload kind: implementation and test retain their existing meanings.
+- [ ] For hot_path=true, the existing record field names the NFR governing that node. The NFR author states a numeric performance bound and the mechanisms that deliver it. Raptor checks the imported record kind and identifier, not whether prose contains adequate mechanisms or whether code meets them. An unknown target follows the existing import DANGLING_REFERENCE rule; a known target that is not an NFR, or a non-boolean hot_path value, produces a typed BAD_VALUE diagnostic naming source file, entry and field. Existing retained-orphan behavior is unchanged.
+- [ ] Deterministic fixture tests import absent/false/true flags, reject string and numeric flag values, and reject a hot flag targeting a REQ or ADR. Compare equivalent index/DB values and toggle only the flag to prove pointer id and query semantics remain unchanged. Use fixed source fixtures with explicit os.utime values; no sleeps, wall-clock dependence or live model. The fixture NFR carries a fixed bound and mechanism so the example does not imply that a bare marker substitutes for an NFR.
+
+
+## REQ-RAP-0019: Warn when a change touches a pinned hot path
+
+**Status:** Proposed  
+
+### Requirement Statement
+
+**MUST statements:**
+
+- The hot-path touch check MUST report each touched hot-path pointer as a typed warning.
+- The hot-path touch check MUST exit zero for every completed comparison.
+- The hot-path touch check MUST leave the database unchanged.
+
+### Rationale
+
+Rand Q18 and Q27 make a hot-path touch a warning, not a merge block. Bench-aimed work gets its benchmark; other work is triaged against roughly ten times its cost and normally routed around. jj-lead chose read-only in-memory snapshots using the merged matches engine: stored rows alone cannot distinguish zero matches from a missing generation. This also follows the read-only validate/freshness boundary and the no-implicit-DB-change policy. Hash multiplicity detects additions/removals without treating line movement alone as a byte change.
+
+### Success Criteria
+
+**Acceptance Criteria:**
+
+- [ ] Add raptor implements touch --db <path> --repo-root <path> --base <commit> --head <commit>, with optional --record <id> using the same record filter as matches. Select the importing repository through its existing identity and select its currently imported hot_path=true pointers. Resolve base/head to exact commits. Compute each pointer's named captures at both commits in memory through the same query engine, path expansion, capture filtering and row construction as raptor implements matches. The in-memory rows have the implementation_matches fields, including node_hash = SHA-256 of exact captured bytes. Do not read cached match rows as proof of completion, and never regenerate or write the stored implementation_matches table. Zero captures is a completed empty set, distinguishable from a query that did not run.
+- [ ] For each pointer and repo-relative file, compare the multiset of node_hash values at base and head. A changed hash, an added capture or a removed capture is a touch; preserve multiplicity so adding an identical captured node still counts. A byte-span shift with identical captured bytes in the same file alone is not a touch. A file move is a removal in the old file and addition in the new file. Match equal hashes first; include unmatched base/head rows as evidence, ordered by pointer id, file and byte span. No stable semantic node identity is inferred from line numbers.
+- [ ] Return one JSON object with resolved base/head commits and a warnings array. Every touched pointer/file group has a WARNING entry with code HOT_PATH_TOUCHED, pointer_id, record_id, repo_id, file, and the affected base/head start_byte/end_byte spans and node_hash values, labelled by commit. Added and removed sides may be empty. The warning includes the Q27 rule: "Benchmark-aimed changes get a bench run; any other change touching a hot path needs ~10x benefit or is rejected at triage/QA, so default to routing around." A comparison with no touches has warnings=[]. Touches alone never produce a failing exit status or a merge-block result.
+- [ ] Completed comparisons exit 0 regardless of warning count. Malformed arguments/snapshot, unreadable code or a query failure return a typed error and nonzero exit, not an empty successful warning list or a partial clean result. The operation reads source code only to execute the two query snapshots, and writes neither DB nor pointer/source files. Raptor reports the touch and policy text; it does not run benchmarks, estimate a benefit ratio, approve/reject a change or ask Jev whether mechanisms hold. Triage/QA enforce Q27; changed-node mechanism judging is a separate judge-jev follow-up.
+- [ ] Deterministic tests use two fixed fixture commits with a changed node and separate fixed variants for added and removed captures, identical-node multiplicity, span-only shifts, file movement, unchanged nodes and unmarked pointers. Assert exact warning identities, both-side spans/hashes, Q27 text and exit 0 for completed comparisons. Include zero captures at both commits, a query error and invalid commit to prove no fake clean result. Compare DB and pointer bytes before/after. No sleeps, wall-clock ordering, network or live model; expected hashes come from fixture bytes.
+
+
+## REQ-RAP-0020: Keep source hot-path markers aligned with pointers
+
+**Status:** Proposed  
+
+### Requirement Statement
+
+**MUST statements:**
+
+- Each hot-path match MUST have a source marker naming its NFR.
+- raptor implements validate MUST report each marker mismatch as a typed diagnostic.
+- raptor implements validate MUST exit nonzero when a marker mismatch is present.
+
+### Rationale
+
+Up-front source comments warn agents before they edit optimized code. jj-lead decision: marker/pointer mismatches fail validate; Rand's warning-only ruling applies to code touches, not to keeping declarations in sync. The marker is a locator/notice, not evidence of a benchmark or compliance with the NFR mechanisms. Jev mechanism judging belongs to judge-jev and is intentionally outside this Raptor change.
+
+### Success Criteria
+
+**Acceptance Criteria:**
+
+- [ ] A source marker is a valid single-line comment in the pointer language whose payload is HOT PATH <NFR-ID>: bench gate required. The comment belongs to the captured node: it appears in a contiguous block of such marker comments immediately before the node, separated from it only by blank lines, at the node's indentation. One line names one NFR; a block can name several NFRs when several pointers pin the same node. For each hot-path match, a marker in that block names exactly the pointer's record_id. Treat marker-looking text in string literals as ordinary code, not a comment.
+- [ ] Extend implements validate with a marker_diagnostics array while retaining the existing query-validation results. Scan comment tokens across the supported-language code inventory of each supplied --repo-root (the same tracked/untracked, ignore-respecting inventory used by validate), not only files matched by a pointer, so a marker outside path_glob can be diagnosed. A hot pointer's captured node with no matching NFR marker is POINTER_WITHOUT_MARKER; a marker with no hot_path=true pointer naming that NFR and capturing that node is MARKER_WITHOUT_POINTER. A malformed HOT PATH marker is INVALID_MARKER. A wrong NFR id may produce the first two diagnostics. An unmarked ordinary pointer does not require a marker.
+- [ ] Each marker diagnostic has code HOT_PATH_MARKER_MISMATCH, its reason, repo_id, record_id, file and source span. Include pointer_id when a pointer exists; otherwise use null. Name the missing/mismatched NFR and a corrective action. Overall validate exits nonzero for any marker diagnostic even if all ordinary query results are OK; zero requires both ordinary query success and an empty marker_diagnostics array. Do not rewrite source comments or pointers. This marker-integrity failure is distinct from touch warnings, which remain non-blocking under REQ-RAP-0019.
+- [ ] Deterministic fixtures cover one correctly marked node, a missing marker, a stray marker outside pointer paths, a false hot flag with a marker, a wrong NFR id, an invalid marker, a string literal containing marker text, and two NFR pointers sharing a node with two marker lines. Assert typed diagnostics with exact spans, zero/nonzero validate exits and byte-identical DB/source/pointer inputs. Use fixed files/commits and explicit os.utime values; no timing, sleep, load or live-model assumptions.
