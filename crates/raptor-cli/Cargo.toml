@@ -17,3 +17,17 @@ path = "src/main.rs"
 raptor-core.workspace = true
 clap.workspace = true
 anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true
+sha2.workspace = true
+toml.workspace = true
+tree-sitter.workspace = true
+tree-sitter-rust.workspace = true
+tree-sitter-python.workspace = true
+
+[dev-dependencies]
+raptor-schema.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+sha2.workspace = true

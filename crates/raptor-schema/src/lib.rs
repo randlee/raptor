@@ -8,16 +8,19 @@ mod inventory;
 mod metadata;
 mod normative;
 mod protocol;
+mod provenance;
 mod rule;
 mod schema;
 mod schema_contract;
 pub use accept::{Accepted, accept};
 pub use batch::{Batch, RowRef};
+pub use boundary::pointer_contract;
 pub use emit::{FieldMeta, MetaLevel, MetaShape, Role, field_table, json_schema, sql_ddl};
 pub use error::{Error, ErrorCategory, ItemIndex, RecordPosition, TableId};
 pub use inventory::Summary;
 pub use metadata::FieldScope;
 pub use normative::{ModalMismatch, modal_mismatch};
+pub use provenance::{MATCH_COLUMNS, POINTER_COLUMNS, POINTER_EXPECT, POINTER_KIND};
 pub use rule::Rule;
 pub use schema::{
     Alternative, Alternatives, CheckItem, Consequences, Context, Date, Decision, DecisionRationale,
@@ -59,6 +62,10 @@ mod python {
     #[pyfunction]
     fn sql_ddl() -> String {
         emit::sql_ddl()
+    }
+    #[pyfunction]
+    fn pointer_contract(py: Python<'_>) -> PyResult<String> {
+        json(py, crate::pointer_contract())
     }
     #[pyfunction]
     fn json_schema(py: Python<'_>) -> PyResult<String> {
@@ -113,6 +120,7 @@ mod python {
         module.add("SchemaError", module.py().get_type::<SchemaError>())?;
         module.add_function(wrap_pyfunction!(sql_ddl, module)?)?;
         module.add_function(wrap_pyfunction!(json_schema, module)?)?;
+        module.add_function(wrap_pyfunction!(pointer_contract, module)?)?;
         module.add_function(wrap_pyfunction!(field_table, module)?)?;
         module.add_function(wrap_pyfunction!(validate_scalar, module)?)?;
         module.add_function(wrap_pyfunction!(modal_mismatch, module)?)?;

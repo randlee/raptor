@@ -31,33 +31,43 @@ def load(index, database):
         raise ValueError(json.dumps(accepted["errors"]))
     with sqlite3.connect(database) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
-        existing = connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table'")
-        if not existing.fetchone():
-            connection.executescript(raptor_schema.sql_ddl())
-        for table, schema in definitions.items():
-            names = list(schema["properties"])
-            marks = ", ".join("?" for _ in names)
-            identifier_role = schema["x-raptor-protocol"]["heading_roles"]["identifier"]
-            [identifier] = [
-                field["name"]
-                for field in schema["x-raptor-fields"]
-                if field["role"] == identifier_role
+        ensure_schema(connection)
+        upsert(connection, accepted["batch"], definitions)
+
+
+def ensure_schema(connection):
+    existing = connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table'")
+    if not existing.fetchone():
+        connection.executescript(raptor_schema.sql_ddl())
+
+
+def upsert(connection, batch, definitions=None):
+    """Insert or update every accepted record row of a schema-valid batch."""
+    definitions = definitions or schemas()
+    for table, schema in definitions.items():
+        names = list(schema["properties"])
+        marks = ", ".join("?" for _ in names)
+        identifier_role = schema["x-raptor-protocol"]["heading_roles"]["identifier"]
+        [identifier] = [
+            field["name"]
+            for field in schema["x-raptor-fields"]
+            if field["role"] == identifier_role
+        ]
+        updates = ", ".join(f"{name} = excluded.{name}" for name in names if name != identifier)
+        statement = (
+            f"INSERT INTO {table} ({', '.join(names)}) VALUES ({marks}) "
+            f"ON CONFLICT({identifier}) DO UPDATE SET {updates}"
+        )
+        for record in batch.get(table, []):
+            values = [
+                (
+                    json.dumps(record[key])
+                    if isinstance(record[key], (dict, list))
+                    else record[key]
+                )
+                for key in names
             ]
-            updates = ", ".join(f"{name} = excluded.{name}" for name in names if name != identifier)
-            statement = (
-                f"INSERT INTO {table} ({', '.join(names)}) VALUES ({marks}) "
-                f"ON CONFLICT({identifier}) DO UPDATE SET {updates}"
-            )
-            for record in accepted["batch"][table]:
-                values = [
-                    (
-                        json.dumps(record[key])
-                        if isinstance(record[key], (dict, list))
-                        else record[key]
-                    )
-                    for key in names
-                ]
-                connection.execute(statement, values)
+            connection.execute(statement, values)
 
 
 def dump(database):

@@ -224,3 +224,36 @@ fn edges_view_preserves_all_six_reference_paths_and_item_positions() {
     assert_eq!(actual.len(), 12);
     assert_eq!(actual, expected);
 }
+
+#[test]
+fn emitted_pointer_table_has_exact_columns_and_rejects_bad_enums() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(&sql_ddl()).unwrap();
+    let mut info = db
+        .prepare("PRAGMA table_info(implementation_pointers)")
+        .unwrap();
+    let columns: Vec<String> = info
+        .query_map([], |row| row.get(1))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(columns, raptor_schema::POINTER_COLUMNS);
+    let insert = |expect: &str, kind: &str, hash: &str| {
+        db.execute(
+            "INSERT INTO implementation_pointers VALUES \
+             ('p', 'REQ-FIX-0001', 'urn:r', 'src', 'rust', '(x) @c', 'c', ?1, ?2, 'c0', ?3, \
+              '.raptor/implements/REQ-FIX-0001.toml', '2026-01-01T00:00:00.000000000Z')",
+            (expect, kind, hash),
+        )
+    };
+    let good = "a".repeat(64);
+    assert!(insert("exactly_two", "test", &good).is_err());
+    assert!(insert("exactly_one", "docs", &good).is_err());
+    assert!(insert("exactly_one", "test", &"A".repeat(64)).is_err());
+    assert!(insert("at_least_one", "implementation", &good).is_ok());
+    let contract = raptor_schema::pointer_contract();
+    assert_eq!(
+        contract["columns"],
+        serde_json::json!(raptor_schema::POINTER_COLUMNS)
+    );
+}
