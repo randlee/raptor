@@ -16,8 +16,8 @@ d:t11 a jj:Definition ; jj:term "validation result" ; jj:text "One primary resul
 d:t12 a jj:Definition ; jj:term "selected pointer" ; jj:text "A pointer row selected by the optional repo_id and record_id filters of raptor implements validate." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r16 .
 d:t13 a jj:Definition ; jj:term "OK" ; jj:text "The named query capture satisfies the pointer's exactly_one or at_least_one expectation in path_glob, and no earlier validation failure applies." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r16 .
 d:t14 a jj:Definition ; jj:term "pointer files unchanged" ; jj:text "No validation writes to the committed pointer TOML files, including path_glob and verified_record_hash." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r16 .
-d:t15 a jj:Definition ; jj:term "database staleness" ; jj:text "A mismatch between a derived Raptor snapshot's recorded source inventory/mtimes or repository commit and those inputs now; runtime handling remains OPEN as Q14." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r17 .
-d:t16 a jj:Definition ; jj:term "source timestamps" ; jj:text "The exact filesystem mtimes of selected record/pointer inputs and relevant discovery/configuration sources recorded in each repository source manifest." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r17 .
+d:t15 a jj:Definition ; jj:term "database staleness" ; jj:text "A mismatch between the stamped source path/SHA-256 list or records repository commit and the current selected source bytes/HEAD. Only the sources.toml selection and pointer files are included; runtime handling remains OPEN as Q14." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r17 .
+d:t16 a jj:Definition ; jj:term "source digests" ; jj:text "The SHA-256 hashes of raw bytes for exactly the records selected by sources.toml and the pointer files under .raptor/implements/, stamped at import with their relative paths." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r17 .
 d:t17 a jj:Definition ; jj:term "repository commits" ; jj:text "The per-repository Git commit identities compared against generation provenance; changing one makes only that repository snapshot stale." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r17 .
 d:t18 a jj:Definition ; jj:term "source inputs" ; jj:text "The authoritative record text, committed pointer files, configuration and code snapshots from which Raptor regenerates its derived database." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r17 .
 a:r13 a jj:Attachment ; jj:record <urn:raptor:repo:raptor#REQ-RAP-0013> .
@@ -25,3 +25,7 @@ a:r14 a jj:Attachment ; jj:record <urn:raptor:repo:raptor#REQ-RAP-0014> .
 a:r15 a jj:Attachment ; jj:record <urn:raptor:repo:raptor#REQ-RAP-0015> .
 a:r16 a jj:Attachment ; jj:record <urn:raptor:repo:raptor#REQ-RAP-0016> .
 a:r17 a jj:Attachment ; jj:record <urn:raptor:repo:raptor#REQ-RAP-0017> .
+
+d:freshness-call a jj:Definition ; jj:term "raptor implements freshness" ; jj:text "The proposed read-only raptor-cli operation comparing an index or DB stamp with the records-root source digests and working-tree HEAD, returning fresh/stale without regenerating." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r17 .
+
+d:freshness-result a jj:Definition ; jj:term "freshness result" ; jj:text "A structured result containing repo_id, state fresh or stale, differing_paths, recorded_commit and current_commit for the records repository. No timestamp or code-review revision decides it." ; jj:source "docs/requirements.md" ; jj:attachedTo a:r17 .
