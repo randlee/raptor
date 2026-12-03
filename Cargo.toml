@@ -32,3 +32,5 @@ schemars = "0.8"
 pyo3 = { version = "0.23", features = ["abi3-py311"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 jsonschema = { version = "0.23", default-features = false }
+sha2 = "0.10"
+toml = "0.8"

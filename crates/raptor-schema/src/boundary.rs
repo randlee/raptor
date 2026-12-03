@@ -107,3 +107,10 @@ pub(crate) fn tables() -> Value {
         .collect();
     Value::Object(tables)
 }
+
+/// The implementation-pointer contract exported to source adapters, so
+/// scripts own no copies of its column names or enumerations.
+pub fn pointer_contract() -> Value {
+    use crate::provenance::{POINTER_COLUMNS, POINTER_EXPECT, POINTER_KIND};
+    json!({"columns": POINTER_COLUMNS, "expect": POINTER_EXPECT, "kind": POINTER_KIND})
+}
