@@ -221,3 +221,21 @@ def test_missing_checkout_is_a_typed_error(tmp_path):
     (tmp_path / "empty/.raptor").mkdir(parents=True)
     code, report = import_repo(tmp_path / "empty", tmp_path / "db.sqlite", check=False)
     assert code == 2 and report["error"]["code"] == "IDENTITY_UNREADABLE"
+
+
+def test_record_without_resolvable_heading_is_a_typed_input_error(tmp_path, monkeypatch):
+    import pytest
+    from scripts import repo_import
+
+    root, _ = make_repo(tmp_path, "A")
+    records = repo_import.build_index(root)
+    real = repo_import.record_section
+    monkeypatch.setattr(
+        repo_import, "record_section",
+        lambda text, record_id: None if record_id == "REQ-FIA-0002" else real(text, record_id),
+    )
+    with pytest.raises(repo_import.InputError) as raised:
+        repo_import.record_hashes(root, records)
+    assert raised.value.code == "RECORD_TEXT_UNRESOLVED"
+    assert "REQ-FIA-0002" in raised.value.message
+    assert "docs/requirements/REQ-FIA-0002.md" in raised.value.message

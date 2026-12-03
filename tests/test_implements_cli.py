@@ -33,6 +33,9 @@ def test_rust_freshness_and_python_import_select_identical_source_sets(tmp_path)
     index.write_text(json.dumps(dict(source_stamps=[])))
     code, result = raptor("implements", "freshness", "--records-root", root, "--index", index)
     assert code == 1 and result["differing_paths"] == expected
+    upper = {"docs/UPPER.MD", "notes/n2.MD", ".raptor/implements/REQ-SEL-0003.TOML"}
+    assert all((root / path).is_file() for path in upper)
+    assert not upper & set(expected)
 
 
 def test_python_stamp_is_fresh_for_rust_until_a_selected_byte_changes(tmp_path):

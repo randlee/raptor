@@ -56,7 +56,7 @@ pub fn selected_paths(root: &Path) -> Result<BTreeSet<String>, CliError> {
             .map_err(|error| CliError::input("SOURCES_UNREADABLE", &implements, error))?;
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.extension().is_some_and(|ext| ext == "toml") {
+            if path.is_file() && path.extension().is_some_and(|ext| ext == "toml") {
                 paths.insert(posix(path.strip_prefix(root).unwrap_or(&path)));
             }
         }

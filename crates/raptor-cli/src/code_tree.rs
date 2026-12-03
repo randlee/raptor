@@ -58,9 +58,25 @@ impl CodeTree {
     pub fn files(&self) -> Result<Vec<String>, CliError> {
         let mut files = match self {
             Self::Working(root) => {
-                let mut found = Vec::new();
-                walk(root, root, &mut found)
-                    .map_err(|error| CliError::input("CHECKOUT_UNREADABLE", root, error))?;
+                // Same tracked-plus-untracked, ignore-respecting set as Git sees,
+                // so validation and commit matches query the same files.
+                let listing = git(
+                    root,
+                    &[
+                        "ls-files",
+                        "-z",
+                        "--cached",
+                        "--others",
+                        "--exclude-standard",
+                    ],
+                )?;
+                let mut found: Vec<String> = listing
+                    .split(|byte| *byte == 0)
+                    .filter(|name| !name.is_empty())
+                    .map(|name| String::from_utf8_lossy(name).into_owned())
+                    .filter(|name| root.join(name).is_file())
+                    .collect();
+                found.dedup();
                 found
             }
             Self::Commit { root, sha } => {
@@ -85,28 +101,6 @@ impl CodeTree {
             }
         }
     }
-}
-
-fn walk(root: &Path, directory: &Path, files: &mut Vec<String>) -> std::io::Result<()> {
-    for entry in fs::read_dir(directory)? {
-        let entry = entry?;
-        let path = entry.path();
-        if entry.file_type()?.is_dir() {
-            if entry.file_name() != ".git" {
-                walk(root, &path, files)?;
-            }
-        } else if entry.file_type()?.is_file() {
-            let relative = path.strip_prefix(root).unwrap_or(&path);
-            files.push(
-                relative
-                    .components()
-                    .map(|part| part.as_os_str().to_string_lossy())
-                    .collect::<Vec<_>>()
-                    .join("/"),
-            );
-        }
-    }
-    Ok(())
 }
 
 /// Expand `path_glob` over `files` (REQ-RAP-0013): a file selects itself; a

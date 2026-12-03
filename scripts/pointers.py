@@ -257,7 +257,10 @@ def unsafe_path(root, value):
 
 def pointer_files(root):
     directory = root / POINTER_DIR
-    return sorted(directory.glob("*.toml")) if directory.is_dir() else []
+    if not directory.is_dir():
+        return []
+    # Case-sensitive suffix on every OS, matching the Rust freshness selection.
+    return sorted(path for path in directory.iterdir() if path.suffix == ".toml" and path.is_file())
 
 
 def parse_repository(root, repo_id, repo_commit):

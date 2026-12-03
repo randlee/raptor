@@ -717,3 +717,41 @@ fn invalid_query_in_matches_reports_error_and_writes_no_rows() {
     );
     assert!(fixture.match_rows().is_empty());
 }
+
+#[test]
+fn validate_ignores_git_ignored_files_like_matches_does() {
+    let fixture = Fixture::new("ignored");
+    let source = "def target():\n    pass\n";
+    let root = fixture.repo(
+        "code",
+        REPO,
+        &[
+            (".gitignore", ".venv/\ntarget/\n"),
+            ("app/main.py", source),
+            (".venv/lib/site.py", source),
+            ("target/gen.py", source),
+            ("app/untracked_helper.txt", "not python\n"),
+        ],
+    );
+    write_files(&root, &[("app/new_untracked.py", "x = 1\n")]);
+    let query = r#"(function_definition name: (identifier) @name (#eq? @name "target")) @item"#;
+    Connection::open(fixture.db())
+        .unwrap()
+        .execute(
+            "INSERT INTO implementation_pointers VALUES ('py', 'REQ-FIX-0001', ?1, '.', \
+             'python', ?2, 'item', 'exactly_one', 'implementation', 'c0', ?3, \
+             '.raptor/implements/x.toml', '2026-01-01T00:00:00.000000000Z')",
+            (REPO, query, CURRENT),
+        )
+        .unwrap();
+    let (code, report) = fixture.validate(&[&root], &[]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(
+        report["results"][0]["matches"],
+        json!([{"file": "app/main.py", "start_byte": 0, "end_byte": 22}])
+    );
+    let (code, _) = fixture.matches(&root, "HEAD", &[]);
+    assert_eq!(code, 0);
+    let files: Vec<String> = fixture.match_rows().into_iter().map(|row| row.2).collect();
+    assert_eq!(files, ["app/main.py"]);
+}

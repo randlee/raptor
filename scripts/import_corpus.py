@@ -6,7 +6,7 @@ import sys
 import tomllib
 from collections import Counter
 from datetime import datetime, timezone
-from fnmatch import fnmatch
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 import raptor_schema
@@ -27,13 +27,16 @@ def inventory(root, sources):
         base = root / source["root"]
         include = source.get("include", ["**/*.md"])
         exclude = source.get("exclude", [])
-        for file in base.rglob("*.md") if base.exists() else []:
+        # Case-sensitive on every OS (Python 3.11 rglob has no case_sensitive),
+        # matching the Rust freshness selection exactly.
+        candidates = base.rglob("*") if base.exists() else []
+        for file in (path for path in candidates if path.suffix == ".md" and path.is_file()):
             relative = file.relative_to(base).as_posix()
 
             def matches(patterns):
                 return any(
-                    fnmatch(relative, pattern)
-                    or (pattern.startswith("**/") and fnmatch(relative, pattern[3:]))
+                    fnmatchcase(relative, pattern)
+                    or (pattern.startswith("**/") and fnmatchcase(relative, pattern[3:]))
                     for pattern in patterns
                 )
 

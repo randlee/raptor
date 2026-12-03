@@ -101,13 +101,22 @@ def record_hashes(root, records):
     key = record_identifier()
     wanted = {row[key] for table in record_tables() for row in records.get(table, [])}
     selection = tomllib.loads((root / ".raptor/sources.toml").read_text())
-    hashes = {}
+    hashes, seen_in = {}, {}
     for path in inventory(root, selection):
         text = path.read_text(encoding="utf-8")
         for record_id in wanted - set(hashes):
             section = record_section(text, record_id)
             if section is not None:
                 hashes[record_id] = record_hash(section)
+            elif record_id in text:
+                seen_in.setdefault(record_id, path.relative_to(root).as_posix())
+    for record_id in sorted(wanted - set(hashes)):
+        where = seen_in.get(record_id, "no selected source file")
+        raise InputError(
+            "RECORD_TEXT_UNRESOLVED",
+            f"{record_id} in {where}: no Markdown heading starts the record section, "
+            "so its normalised record hash cannot be computed",
+        )
     return hashes
 
 
