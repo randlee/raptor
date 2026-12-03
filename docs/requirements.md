@@ -141,7 +141,7 @@ Giving agents proper context is the purpose of the product.
 
 ## REQ-RAP-0006: Import from existing Markdown
 
-**Status:** Proposed  
+**Status:** Approved  
 
 ### Requirement Statement
 
@@ -359,7 +359,7 @@ heading, not at the section.
 
 ## REQ-RAP-0013: Committed implementation-pointer files
 
-**Status:** Proposed  
+**Status:** Approved  
 
 ### Requirement Statement
 
@@ -385,7 +385,7 @@ Pointer configuration belongs to Raptor, not each consumer. An array of tables i
 
 ## REQ-RAP-0014: Import implementation pointers into the schema-defined database
 
-**Status:** Proposed  
+**Status:** Approved  
 
 ### Requirement Statement
 
@@ -414,7 +414,7 @@ Current raptor-schema emits req and dec tables, not an artifacts table. Pointers
 
 ## REQ-RAP-0015: Regenerate matches from named query captures
 
-**Status:** Proposed  
+**Status:** Approved  
 
 ### Requirement Statement
 
@@ -440,7 +440,7 @@ Match rows are only produced by running the queries. They are derived evidence, 
 
 ## REQ-RAP-0016: Validate implementation queries through raptor-cli
 
-**Status:** Proposed  
+**Status:** Approved  
 
 ### Requirement Statement
 
@@ -467,7 +467,7 @@ The integration branch already contains a Rust CLI, so this is a real raptor-cli
 
 ## REQ-RAP-0017: Detect stale derived pointer databases
 
-**Status:** Proposed  
+**Status:** Approved  
 
 ### Requirement Statement
 
