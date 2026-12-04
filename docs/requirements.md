@@ -359,7 +359,7 @@ heading, not at the section.
 
 ## REQ-RAP-0013: Committed implementation-pointer files
 
-**Status:** Proposed
+**Status:** Approved
 
 ### Requirement Statement
 
@@ -369,6 +369,8 @@ heading, not at the section.
 - Raptor MUST report a typed diagnostic for an invalid pointer entry.
 
 ### Rationale
+
+Approval: "arch-ai 17:50, Rand APPROVED raptor #112 hot-path records".
 
 Proposed hot-path amendment from #110/#111, aligned with Rand’s approved close-hook design (2026-12-03 16:22): hot_path is optional pointer metadata, excluded from pointer identity, and changing it alone preserves derived matches. Raptor supplies local pin data for the read-only touch check; atm_bd owns close-flow enforcement. This amendment requires approval.
 
@@ -387,7 +389,7 @@ Pointer configuration belongs to Raptor, not each consumer. An array of tables i
 
 ## REQ-RAP-0014: Import implementation pointers into the schema-defined database
 
-**Status:** Proposed
+**Status:** Approved
 
 ### Requirement Statement
 
@@ -400,6 +402,8 @@ Pointer configuration belongs to Raptor, not each consumer. An array of tables i
 - Raptor MUST diagnose a pointer whose record is absent from the imported record database.
 
 ### Rationale
+
+Approval: "arch-ai 17:50, Rand APPROVED raptor #112 hot-path records".
 
 Proposed hot-path amendment from #110/#111, aligned with Rand’s approved close-hook design (2026-12-03 16:22): hot_path is optional pointer metadata, excluded from pointer identity, and changing it alone preserves derived matches. Raptor supplies local pin data for the read-only touch check; atm_bd owns close-flow enforcement. This amendment requires approval.
 
@@ -506,7 +510,7 @@ Q14 CLOSED — REPORT stale, never regenerate automatically (Rand via arch-ai, 2
 
 ## REQ-RAP-0018: Designate hot-path implementation pointers
 
-**Status:** Proposed
+**Status:** Approved
 
 ### Requirement Statement
 
@@ -516,6 +520,8 @@ Q14 CLOSED — REPORT stale, never regenerate automatically (Rand via arch-ai, 2
 - Raptor MUST reject a hot-path designation whose target is not an NFR.
 
 ### Rationale
+
+Approval: "arch-ai 17:50, Rand APPROVED raptor #112 hot-path records".
 
 Rand’s approved close-hook design (2026-12-03 16:22) uses local pinned hot functions linked to their performance NFR. An optional boolean is the minimal extension of the existing pointer format; a role enum would duplicate kind and introduce unnecessary states. jj-lead approved this field, NFR target and identity rule after PR #109. No ADR is needed for this small metadata extension.
 
@@ -530,7 +536,7 @@ Rand’s approved close-hook design (2026-12-03 16:22) uses local pinned hot fun
 
 ## REQ-RAP-0019: Return touched hot-path pins for the close hook
 
-**Status:** Proposed
+**Status:** Approved
 
 ### Requirement Statement
 
@@ -542,6 +548,10 @@ Rand’s approved close-hook design (2026-12-03 16:22) uses local pinned hot fun
 - The hot-path touch check MUST refuse a stale input snapshot.
 
 ### Rationale
+
+NFR-ABD-0001 in atm-bd #56 owns the 2.5 s close-hook bound.
+
+Approval: "arch-ai 17:50, Rand APPROVED raptor #112 hot-path records".
 
 Rand approved the dev/fix task.close design at 16:22 on 2026-12-03, recorded in the shared sc-ai hot-path-close-hook-design.md. Raptor supplies local touched-pin data; atm_bd owns close-flow refusal, planning-label coverage and benchmark-line format checks. The check compares recorded pin hashes with code at the fixed SHA, parsing only changed files matching hot-pointer globs. It does not query both code revisions or generate a new baseline implicitly. The approved design supersedes the earlier touch-notification policy. Hash multiplicity detects additions/removals without treating line movement alone as a byte change.
 
@@ -559,7 +569,7 @@ Rand approved the dev/fix task.close design at 16:22 on 2026-12-03, recorded in 
 
 ## REQ-RAP-0020: Keep source hot-path markers aligned with pointers
 
-**Status:** Proposed
+**Status:** Approved
 
 ### Requirement Statement
 
@@ -570,6 +580,8 @@ Rand approved the dev/fix task.close design at 16:22 on 2026-12-03, recorded in 
 - raptor implements validate MUST exit nonzero when a marker mismatch is present.
 
 ### Rationale
+
+Approval: "arch-ai 17:50, Rand APPROVED raptor #112 hot-path records".
 
 Source comments identify pinned nodes before agents edit optimized code. Under Rand’s approved close-hook design (2026-12-03 16:22), marker/pointer mismatches still fail validate; touch data feeds atm_bd’s separate close flow. The marker is a locator/notice, not evidence of a benchmark or compliance with the NFR mechanisms. Jev mechanism judging belongs to judge-jev and is intentionally outside this Raptor change.
 
