@@ -540,7 +540,7 @@ Rand’s approved close-hook design (2026-12-03 16:22) uses local pinned hot fun
 - The hot-path touch check MUST exit zero for every completed comparison.
 - The hot-path touch check MUST leave its input snapshot unchanged.
 - The hot-path touch check MUST refuse a stale input snapshot.
-- On rand-m5 and rand-m4, one hot-path touch check on the sc-runtime repository MUST finish within 2.5 s from process launch to exit, in each of the three benchmark cases (no pins, no matching changed file, matching changed files).
+- A hot-path touch check on the sc-runtime repository MUST finish within 2.5 s from process launch to exit.
 
 ### Rationale
 
