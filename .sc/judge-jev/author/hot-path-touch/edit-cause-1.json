@@ -1,0 +1,6 @@
+{
+  "record": "REQ-RAP-0019",
+  "statement": 1,
+  "change": "Attached exact touched hot-path pointer and typed warning terms; statement unchanged.",
+  "cause": "Diagnosis chose none (.44), with each touched hot-path pointer as runner-up (.28), and define-in-record (.60). Distinguish the computed touched subset from the already-defined marked-pointer set and name its output object."
+}
