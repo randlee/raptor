@@ -25,9 +25,14 @@ pub fn named_spans(
     let mut spans = BTreeSet::new();
     for file in files {
         let source = tree.read(file).map_err(ScanError::Input)?;
+        let found = match source_spans(engine, pointer, &source) {
+            Ok(found) => found,
+            // Lenient for match regeneration: only UTF-8 sources are queried.
+            Err(QueryError::Source(_)) => continue,
+            Err(error) => return Err(ScanError::Query(error)),
+        };
         spans.extend(
-            source_spans(engine, pointer, &source)
-                .map_err(ScanError::Query)?
+            found
                 .into_iter()
                 .map(|(start, end)| (file.clone(), start, end)),
         );
@@ -35,8 +40,8 @@ pub fn named_spans(
     Ok(spans)
 }
 
-/// Distinct named-capture byte spans in one source. A source that is not
-/// UTF-8 or does not parse yields no spans, as in `named_spans`.
+/// Distinct named-capture byte spans in one source. Strict: a source that is
+/// not UTF-8 or does not parse is `QueryError::Source`; callers decide.
 pub fn source_spans(
     engine: &dyn QueryEngine,
     pointer: &Pointer,
@@ -48,7 +53,6 @@ pub fn source_spans(
             .filter(|capture| capture.name == pointer.capture)
             .map(|capture| (capture.start_byte, capture.end_byte))
             .collect()),
-        Err(QueryError::Source(_)) => Ok(BTreeSet::new()),
         Err(error) => Err(error),
     }
 }

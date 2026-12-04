@@ -19,7 +19,7 @@ use crate::{
     pointer_store::{self, Pointer},
     scan::{node_hash, source_spans},
 };
-use raptor_core::query::QueryEngine;
+use raptor_core::query::{QueryEngine, QueryError};
 
 /// One captured node: byte span and SHA-256 of its exact bytes.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -189,7 +189,7 @@ pub fn compare(
         for file in expand(&pointer.path_glob, changed, extensions) {
             let head = match read(&file)? {
                 None => Vec::new(),
-                Some(bytes) => captures(engine, pointer, &bytes)?,
+                Some(bytes) => captures(engine, pointer, &file, &bytes)?,
             };
             let recorded = pin.recorded.get(&file).cloned().unwrap_or_default();
             let (recorded, head) = unmatched(recorded, head);
@@ -234,13 +234,27 @@ fn unmatched(mut recorded: Vec<Node>, head: Vec<Node>) -> (Vec<Node>, Vec<Node>)
 fn captures(
     engine: &dyn QueryEngine,
     pointer: &Pointer,
+    file: &str,
     source: &[u8],
 ) -> Result<Vec<Node>, CliError> {
-    let spans = source_spans(engine, pointer, source).map_err(|error| CliError {
-        code: "QUERY_FAILED",
-        message: format!("pointer {}: {error}", pointer.id),
-        action: "Correct the pointer query or language; nothing was changed.".to_owned(),
-        details: None,
+    let spans = source_spans(engine, pointer, source).map_err(|error| match error {
+        QueryError::Source(_) => CliError {
+            code: "CODE_UNREADABLE",
+            message: format!(
+                "{file} at the fixed SHA for pointer {}: {error}",
+                pointer.id
+            ),
+            action: "The head file is not UTF-8 source the grammar can parse; fix the file \
+                     or narrow path_glob. Nothing was changed."
+                .to_owned(),
+            details: Some(serde_json::json!({ "file": file, "pointer_id": pointer.id })),
+        },
+        error => CliError {
+            code: "QUERY_FAILED",
+            message: format!("pointer {}: {error}", pointer.id),
+            action: "Correct the pointer query or language; nothing was changed.".to_owned(),
+            details: None,
+        },
     })?;
     Ok(spans
         .into_iter()
@@ -452,7 +466,7 @@ fn changed_paths(root: &Path, base: &str, head: &str) -> Result<Vec<String>, Cli
 #[cfg(test)]
 mod tests {
     use super::*;
-    use raptor_core::query::{Capture, QueryError};
+    use raptor_core::query::Capture;
     use std::cell::RefCell;
 
     /// Records each source it is asked to query, then delegates to tree-sitter.

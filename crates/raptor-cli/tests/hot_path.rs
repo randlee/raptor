@@ -1098,3 +1098,21 @@ fn python_markers_follow_the_same_rules() {
         ]
     );
 }
+
+#[test]
+fn non_utf8_matching_head_file_is_code_unreadable_not_a_removal() {
+    let (fixture, base) = hot_fixture("nonutf8");
+    fs::write(
+        fixture.code().join("src/hot.rs"),
+        b"fn hot() { \xff\xfe }\n",
+    )
+    .unwrap();
+    let head = commit(&fixture.code(), "2026-02-02T00:00:00Z");
+    for (flag, snapshot) in [("--db", fixture.db()), ("--index", fixture.index())] {
+        let (code, report) = fixture.touch_with(flag, &snapshot, &base, &head);
+        assert_eq!(code, 2, "{report}");
+        assert_eq!(report["error"]["code"], "CODE_UNREADABLE");
+        assert_eq!(report["error"]["details"]["file"], "src/hot.rs");
+        assert!(report.get("touched_pins").is_none(), "no partial result");
+    }
+}
