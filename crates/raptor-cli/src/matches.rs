@@ -4,7 +4,6 @@
 
 use rusqlite::params;
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use std::path::Path;
 
 use crate::{
@@ -13,7 +12,7 @@ use crate::{
     freshness::repository_id,
     output::CliError,
     pointer_store,
-    scan::{ScanError, named_spans},
+    scan::{ScanError, named_spans, node_hash},
 };
 use raptor_core::query::QueryEngine;
 
@@ -64,6 +63,12 @@ pub fn regenerate(
                 params![pointer.id, sha],
             )
             .map_err(invalid)?;
+        transaction
+            .execute(
+                "DELETE FROM match_generations WHERE pointer_id = ?1 AND \"commit\" = ?2",
+                params![pointer.id, sha],
+            )
+            .map_err(invalid)?;
         let extensions = engine.extensions(&pointer.language).unwrap_or(&[]);
         let scoped = expand(&pointer.path_glob, &files, extensions);
         let spans = match named_spans(&engine, &tree, &scoped, &pointer) {
@@ -80,7 +85,7 @@ pub fn regenerate(
         };
         for (file, start, end) in &spans {
             let bytes = tree.read(file)?;
-            let node_hash = format!("{:x}", Sha256::digest(&bytes[*start..*end]));
+            let node_hash = node_hash(&bytes[*start..*end]);
             transaction
                 .execute(
                     "INSERT INTO implementation_matches \
@@ -90,6 +95,13 @@ pub fn regenerate(
                 )
                 .map_err(invalid)?;
         }
+        transaction
+            .execute(
+                "INSERT OR REPLACE INTO match_generations (pointer_id, \"commit\") \
+                 VALUES (?1, ?2)",
+                params![pointer.id, sha],
+            )
+            .map_err(invalid)?;
         pointers.push(PointerMatches {
             pointer_id: pointer.id,
             matches: spans.len(),

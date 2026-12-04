@@ -44,8 +44,6 @@ else:
     from schema_json import schemas
     from sqlite_records import dump, ensure_schema, upsert
 
-
-
 POINTER_COLUMNS = tuple(CONTRACT["columns"])
 POINTER_KEY = POINTER_COLUMNS[0]
 
@@ -124,8 +122,21 @@ def snapshot(connection):
     """Every row a consumer may read, in deterministic order; the JSON index payload."""
     connection.row_factory = sqlite3.Row
     pointers = [
-        {column: row[column] for column in POINTER_COLUMNS}
+        {column: bool(row[column]) if column == "hot_path" else row[column]
+         for column in POINTER_COLUMNS}
         for row in connection.execute("SELECT * FROM implementation_pointers ORDER BY id")
+    ]
+    matches = [
+        dict(row)
+        for row in connection.execute(
+            'SELECT * FROM implementation_matches ORDER BY pointer_id, "commit", file, start_byte'
+        )
+    ]
+    generations = [
+        dict(row)
+        for row in connection.execute(
+            'SELECT * FROM match_generations ORDER BY pointer_id, "commit"'
+        )
     ]
     owners = [
         dict(row)
@@ -137,7 +148,10 @@ def snapshot(connection):
         for row in connection.execute("SELECT * FROM source_stamps ORDER BY repo_id")
     ]
     connection.row_factory = None
-    return dict(implementation_pointers=pointers, record_inventory=owners, source_stamps=stamps)
+    return dict(
+        implementation_pointers=pointers, implementation_matches=matches,
+        match_generations=generations, record_inventory=owners, source_stamps=stamps,
+    )
 
 
 def write_index(database, output):
@@ -197,6 +211,12 @@ def apply(connection, repo_id, commit, records, hashes, pointer_rows, stamp):
         for table in record_tables()
         for row in connection.execute(f"SELECT {key} FROM {table}")
     }
+    # Imported record rows whose kind is the performance requirement (NFR); the
+    # schema contract names that kind's id prefix.
+    nfr_rows = {
+        record_id for record_id in known
+        if record_id.startswith(CONTRACT["hot_path_target_prefix"])
+    }
     wanted = {row[POINTER_KEY] for row in pointer_rows}
     removed_pointers = [
         dict(pointer_id=pointer, record_id=previous[pointer][0], repo_id=repo_id)
@@ -216,10 +236,19 @@ def apply(connection, repo_id, commit, records, hashes, pointer_rows, stamp):
                 f"import {row['record_id']} first or correct record in entry {row['_entry']}",
             ))
             continue
-        if changed:
-            connection.execute(
-                "DELETE FROM implementation_matches WHERE pointer_id = ?", (row[POINTER_KEY],)
+        if row["hot_path"] and row["record_id"] not in nfr_rows:
+            issue = pointer_issue(
+                policy, row, "BAD_VALUE",
+                f"{row['source_file']} entry {row['_entry']} field hot_path is true but record "
+                f"{row['record_id']} is not an NFR.",
+                f"target the governing NFR or remove hot_path from entry {row['_entry']}",
             )
+            issue.update(label="hot_path", field="hot_path", value="true")
+            issues.append(issue)
+            continue
+        if changed:
+            for table in ("implementation_matches", "match_generations"):
+                connection.execute(f"DELETE FROM {table} WHERE pointer_id = ?", (row[POINTER_KEY],))
         values = [row[column] for column in POINTER_COLUMNS]
         updates = ", ".join(f"{column} = excluded.{column}" for column in POINTER_COLUMNS[1:])
         connection.execute(

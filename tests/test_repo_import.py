@@ -16,7 +16,7 @@ from pointer_support import (
 
 COLUMNS = [
     "id", "record_id", "repo_id", "path_glob", "language", "query", "capture", "expect",
-    "kind", "repo_commit", "record_hash", "source_file", "source_mtime",
+    "kind", "repo_commit", "record_hash", "source_file", "source_mtime", "hot_path",
 ]
 
 
@@ -53,7 +53,7 @@ def test_import_two_repositories_fills_every_pointer_column(tmp_path):
         query="(function_item name: (identifier) @name) @item", capture="item",
         expect="exactly_one", kind="implementation", repo_commit=b_commit, record_hash=HASH,
         source_file=".raptor/implements/REQ-FIA-0001.toml",
-        source_mtime="2026-01-01T00:00:00.123456789Z",
+        source_mtime="2026-01-01T00:00:00.123456789Z", hot_path=0,
     )
     assert {row["repo_commit"] for row in owned(database, a_id)} == {a_commit}
     shared = [row for row in pointers if row["record_id"] == "REQ-FIA-0001"]

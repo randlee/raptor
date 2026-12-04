@@ -18,6 +18,7 @@ pub struct Pointer {
     pub expect: String,
     pub kind: String,
     pub record_hash: String,
+    pub hot_path: bool,
 }
 
 /// The pointer's target as currently imported.
@@ -58,7 +59,7 @@ pub fn select(
     let mut statement = connection
         .prepare(
             "SELECT id, record_id, repo_id, path_glob, language, query, capture, expect, kind, \
-             record_hash FROM implementation_pointers \
+             record_hash, hot_path FROM implementation_pointers \
              WHERE (?1 IS NULL OR repo_id = ?1) AND (?2 IS NULL OR record_id = ?2) ORDER BY id",
         )
         .map_err(invalid)?;
@@ -75,6 +76,7 @@ pub fn select(
                 expect: row.get(7)?,
                 kind: row.get(8)?,
                 record_hash: row.get(9)?,
+                hot_path: row.get(10)?,
             })
         })
         .map_err(invalid)?

@@ -242,7 +242,7 @@ fn emitted_pointer_table_has_exact_columns_and_rejects_bad_enums() {
         db.execute(
             "INSERT INTO implementation_pointers VALUES \
              ('p', 'REQ-FIX-0001', 'urn:r', 'src', 'rust', '(x) @c', 'c', ?1, ?2, 'c0', ?3, \
-              '.raptor/implements/REQ-FIX-0001.toml', '2026-01-01T00:00:00.000000000Z')",
+              '.raptor/implements/REQ-FIX-0001.toml', '2026-01-01T00:00:00.000000000Z', 0)",
             (expect, kind, hash),
         )
     };

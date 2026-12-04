@@ -1,11 +1,13 @@
 mod code_tree;
 mod engine;
 mod freshness;
+mod markers;
 mod matches;
 mod output;
 mod pointer_store;
 mod scan;
 mod selection;
+mod touch;
 mod validate;
 
 use clap::{ArgGroup, Args, Parser, Subcommand};
@@ -40,6 +42,42 @@ enum Implements {
     Validate(ValidateArgs),
     /// Regenerate derived implementation_matches by running queries at a commit.
     Matches(MatchesArgs),
+    /// Report, read-only, the hot-path pins a code change touches (touches are data).
+    ///
+    /// The baseline is the recorded matches of each hot_path pointer. Produce it in
+    /// this order: (1) import the repository (scripts/repo_import.py), (2) run
+    /// `raptor implements matches` at the verified commit, (3) re-import so the JSON
+    /// index carries the matches. `--db` sees matches after step 2; `--index` only
+    /// after step 3. The snapshot must be fresh (else SNAPSHOT_STALE). Every
+    /// completed comparison exits 0; typed errors exit 2.
+    #[command(verbatim_doc_comment)]
+    Touch(TouchArgs),
+}
+
+#[derive(Args)]
+#[command(group(ArgGroup::new("snapshot").required(true).multiple(false)))]
+struct TouchArgs {
+    /// The records repository whose snapshot freshness is checked first.
+    #[arg(long)]
+    records_root: PathBuf,
+    /// Checkout of the code repository owning the hot-path pointers.
+    #[arg(long)]
+    repo_root: PathBuf,
+    /// The base commit of the change.
+    #[arg(long)]
+    base: String,
+    /// The fixed head commit of the change.
+    #[arg(long)]
+    head: String,
+    /// A Raptor JSON index snapshot.
+    #[arg(long, group = "snapshot")]
+    index: Option<PathBuf>,
+    /// A Raptor SQLite database snapshot.
+    #[arg(long, group = "snapshot")]
+    db: Option<PathBuf>,
+    /// Restrict to hot pointers targeting this record id.
+    #[arg(long)]
+    record: Option<String>,
 }
 
 #[derive(Args)]
@@ -115,12 +153,7 @@ fn main() -> ExitCode {
                 args.repo.as_deref(),
                 args.record.as_deref(),
             ),
-            |report| {
-                report
-                    .results
-                    .iter()
-                    .any(|item| item.result != validate::Outcome::Ok)
-            },
+            validate::Report::failed,
         ),
         Some(Command::Implements(Implements::Matches(args))) => emit(
             matches::regenerate(
@@ -131,6 +164,24 @@ fn main() -> ExitCode {
             ),
             matches::Report::failed,
         ),
+        Some(Command::Implements(Implements::Touch(args))) => {
+            let snapshot = match (args.index, args.db) {
+                (Some(index), _) => Snapshot::Index(index),
+                (_, Some(db)) => Snapshot::Db(db),
+                (None, None) => unreachable!("clap requires exactly one snapshot"),
+            };
+            emit(
+                touch::run(
+                    &args.records_root,
+                    &args.repo_root,
+                    &snapshot,
+                    &args.base,
+                    &args.head,
+                    args.record.as_deref(),
+                ),
+                |_| false,
+            )
+        }
         Some(Command::Implements(Implements::Freshness(args))) => {
             let snapshot = match (args.index, args.db) {
                 (Some(index), _) => Snapshot::Index(index),

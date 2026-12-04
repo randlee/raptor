@@ -6,7 +6,7 @@
 //! diagnosed as `DANGLING_REFERENCE` by validation instead.
 
 /// Exact column order of `implementation_pointers` (REQ-RAP-0014).
-pub const POINTER_COLUMNS: [&str; 13] = [
+pub const POINTER_COLUMNS: [&str; 14] = [
     "id",
     "record_id",
     "repo_id",
@@ -20,6 +20,7 @@ pub const POINTER_COLUMNS: [&str; 13] = [
     "record_hash",
     "source_file",
     "source_mtime",
+    "hot_path",
 ];
 
 /// Exact column order of the derived `implementation_matches` (REQ-RAP-0015).
@@ -41,6 +42,9 @@ const MATCH_COLUMNS_DDL: [&str; 6] = [
     "node_hash TEXT NOT NULL CHECK (length(node_hash) = 64 AND node_hash NOT GLOB '*[^0-9a-f]*')",
 ];
 
+// `match_generations` records each (pointer, commit) whose matches were
+// generated, so a generated empty match set is distinct from no baseline.
+
 /// Allowed `expect` values.
 pub const POINTER_EXPECT: [&str; 2] = ["exactly_one", "at_least_one"];
 /// Allowed `kind` values.
@@ -59,6 +63,9 @@ pub(crate) fn ddl() -> String {
                 "kind TEXT NOT NULL CHECK (kind IN ({}))",
                 quoted(&POINTER_KIND)
             ),
+            "hot_path" => {
+                "hot_path INTEGER NOT NULL DEFAULT 0 CHECK (hot_path IN (0, 1))".to_owned()
+            }
             "record_hash" => "record_hash TEXT NOT NULL CHECK (length(record_hash) = 64 \
                               AND record_hash NOT GLOB '*[^0-9a-f]*')"
                 .to_owned(),
@@ -77,6 +84,11 @@ pub(crate) fn ddl() -> String {
              PRIMARY KEY (pointer_id, \"commit\", file, start_byte, end_byte));",
             MATCH_COLUMNS_DDL.join(", ")
         ),
+        "CREATE TABLE match_generations (pointer_id TEXT NOT NULL \
+         REFERENCES implementation_pointers(id) ON DELETE CASCADE, \
+         \"commit\" TEXT NOT NULL CHECK (\"commit\" <> ''), \
+         PRIMARY KEY (pointer_id, \"commit\"));"
+            .to_owned(),
         "CREATE TABLE source_stamps (repo_id TEXT NOT NULL PRIMARY KEY, \
          repo_commit TEXT NOT NULL, sources TEXT NOT NULL CHECK (json_valid(sources)));"
             .to_owned(),
