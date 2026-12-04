@@ -64,6 +64,12 @@ pub fn regenerate(
                 params![pointer.id, sha],
             )
             .map_err(invalid)?;
+        transaction
+            .execute(
+                "DELETE FROM match_generations WHERE pointer_id = ?1 AND \"commit\" = ?2",
+                params![pointer.id, sha],
+            )
+            .map_err(invalid)?;
         let extensions = engine.extensions(&pointer.language).unwrap_or(&[]);
         let scoped = expand(&pointer.path_glob, &files, extensions);
         let spans = match named_spans(&engine, &tree, &scoped, &pointer) {
@@ -90,6 +96,13 @@ pub fn regenerate(
                 )
                 .map_err(invalid)?;
         }
+        transaction
+            .execute(
+                "INSERT OR REPLACE INTO match_generations (pointer_id, \"commit\") \
+                 VALUES (?1, ?2)",
+                params![pointer.id, sha],
+            )
+            .map_err(invalid)?;
         pointers.push(PointerMatches {
             pointer_id: pointer.id,
             matches: spans.len(),

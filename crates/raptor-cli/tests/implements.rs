@@ -104,7 +104,7 @@ impl Fixture {
             .execute(
                 "INSERT INTO implementation_pointers VALUES (?1, ?2, ?3, ?4, 'rust', ?5, 'item', \
                  ?6, 'implementation', 'c0', ?7, '.raptor/implements/x.toml', \
-                 '2026-01-01T00:00:00.000000000Z')",
+                 '2026-01-01T00:00:00.000000000Z', 0)",
                 (id, record, repo, glob, query, expect, hash),
             )
             .unwrap();
@@ -530,7 +530,10 @@ fn filters_select_by_repo_record_and_their_intersection() {
     assert_eq!(ids(&["--record", "REQ-FIX-0001"]), ["a1", "b1"]);
     assert_eq!(ids(&["--repo", OTHER, "--record", "REQ-FIX-0001"]), ["b1"]);
     let (code, report) = fixture.validate(&[&root], &["--record", "NFR-FIX-0001"]);
-    assert_eq!((code, report), (0, json!({"results": []})));
+    assert_eq!(
+        (code, report),
+        (0, json!({"results": [], "marker_diagnostics": []}))
+    );
 }
 
 #[test]
@@ -740,7 +743,7 @@ fn validate_ignores_git_ignored_files_like_matches_does() {
         .execute(
             "INSERT INTO implementation_pointers VALUES ('py', 'REQ-FIX-0001', ?1, '.', \
              'python', ?2, 'item', 'exactly_one', 'implementation', 'c0', ?3, \
-             '.raptor/implements/x.toml', '2026-01-01T00:00:00.000000000Z')",
+             '.raptor/implements/x.toml', '2026-01-01T00:00:00.000000000Z', 0)",
             (REPO, query, CURRENT),
         )
         .unwrap();

@@ -11,6 +11,7 @@ use crate::{
     code_tree::{CodeTree, expand},
     engine::TreeSitter,
     freshness::repository_id,
+    markers::{self, HotMatch, MarkerDiagnostic, Scope},
     output::CliError,
     pointer_store::{self, Pointer, Target},
     scan::{ScanError, Span, named_spans},
@@ -58,6 +59,15 @@ pub struct Validation {
 #[derive(Serialize)]
 pub struct Report {
     pub results: Vec<Validation>,
+    pub marker_diagnostics: Vec<MarkerDiagnostic>,
+}
+
+impl Report {
+    /// Nonzero exit: any non-OK query result or any scoped marker diagnostic.
+    pub fn failed(&self) -> bool {
+        self.results.iter().any(|item| item.result != Outcome::Ok)
+            || !self.marker_diagnostics.is_empty()
+    }
 }
 
 pub fn run(
@@ -82,6 +92,7 @@ pub fn run(
             message: format!("no --repo-root supplied for {}", pointer.repo_id),
             action: "Pass --repo-root <path> for every selected repository; nothing was changed."
                 .to_owned(),
+            details: None,
         })?;
         let tree = CodeTree::working(root)?;
         let files = tree.files()?;
@@ -89,11 +100,46 @@ pub fn run(
     }
     let engine = TreeSitter;
     let mut results = Vec::new();
+    let mut hot = Vec::new();
+    let mut selected_ids: BTreeMap<String, std::collections::BTreeSet<String>> = BTreeMap::new();
     for (pointer, target) in selected {
+        selected_ids
+            .entry(pointer.repo_id.clone())
+            .or_default()
+            .insert(pointer.record_id.clone());
         let (tree, files) = &trees[&pointer.repo_id];
-        results.push(validate(&engine, tree, files, pointer, target)?);
+        let (hot_path, language) = (pointer.hot_path, pointer.language.clone());
+        let result = validate(&engine, tree, files, pointer, target)?;
+        if hot_path {
+            hot.extend(result.matches.iter().map(|found| HotMatch {
+                repo_id: result.repo_id.clone(),
+                record_id: result.record_id.clone(),
+                pointer_id: result.pointer_id.clone(),
+                language: language.clone(),
+                file: found.file.clone(),
+                start_byte: found.start_byte,
+                end_byte: found.end_byte,
+            }));
+        }
+        results.push(result);
     }
-    Ok(Report { results })
+    let filtered = repo.is_some() || record.is_some();
+    let mut scanned = Vec::new();
+    for (repo_id, root) in checkouts {
+        if !filtered || selected_ids.contains_key(&repo_id) {
+            scanned.push((repo_id, CodeTree::working(&root)?));
+        }
+    }
+    let scope = if filtered {
+        Scope::Selected(selected_ids)
+    } else {
+        Scope::All
+    };
+    let marker_diagnostics = markers::check(&scanned, &hot, &scope)?;
+    Ok(Report {
+        results,
+        marker_diagnostics,
+    })
 }
 
 fn base(pointer: &Pointer, result: Outcome, current: Option<String>) -> Validation {
@@ -210,6 +256,7 @@ fn scan(
             code: "QUERY_FAILED",
             message: error.to_string(),
             action: "Report this engine failure; nothing was changed.".to_owned(),
+            details: None,
         },
     })
 }

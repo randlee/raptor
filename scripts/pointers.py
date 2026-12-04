@@ -25,6 +25,7 @@ FIELDS = (
     "kind",
     "verified_record_hash",
 )
+OPTIONAL = ("hot_path",)
 CONTRACT = json.loads(raptor_schema.pointer_contract())
 CHOICES = {field: CONTRACT[field] for field in ("expect", "kind")}
 HASH = re.compile(r"[0-9a-f]{64}")
@@ -181,11 +182,11 @@ class PointerFile:
             return
         before = len(self.issues)
         for key in entry:
-            if key not in FIELDS:
+            if key not in FIELDS and key not in OPTIONAL:
                 self.issue(
                     "UNKNOWN_LABEL", number, key, str(entry[key]),
                     f"Found unknown field {key!r}; repo_id comes from .raptor/identity.json.",
-                    fix=f"delete field {key!r} from entry {number}", allowed=list(FIELDS),
+                    fix=f"delete field {key!r} from entry {number}", allowed=list(FIELDS + OPTIONAL),
                 )
         for field in FIELDS:
             if field not in entry:
@@ -206,6 +207,12 @@ class PointerFile:
                 self.issue("BAD_VALUE", number, field, value, f"Field {field!r} is blank.")
             else:
                 self.check_value(number, field, value, entry)
+        if "hot_path" in entry and not isinstance(entry["hot_path"], bool):
+            self.issue(
+                "BAD_VALUE", number, "hot_path", repr(entry["hot_path"]),
+                f"Field 'hot_path' must be a boolean; found {type(entry['hot_path']).__name__}.",
+                fix=f"set hot_path = true or hot_path = false in entry {number}",
+            )
         if len(self.issues) == before:
             self.entries.append((number, entry))
 
@@ -295,6 +302,7 @@ def parse_repository(root, repo_id, repo_commit):
                     record_hash=entry["verified_record_hash"],
                     source_file=parsed.file,
                     source_mtime=source_mtime(path),
+                    hot_path=int(entry.get("hot_path", False)),
                     _entry=number,
                     _line=parsed.line_of(number, "record"),
                 )

@@ -9,6 +9,9 @@ pub struct CliError {
     pub code: &'static str,
     pub message: String,
     pub action: String,
+    /// Structured evidence for the failure, when the code has any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub details: Option<serde_json::Value>,
 }
 
 impl CliError {
@@ -17,6 +20,7 @@ impl CliError {
             code,
             message: format!("{}: {error}", path.display()),
             action: "Fix or supply the named input; nothing was changed.".to_owned(),
+            details: None,
         }
     }
 }

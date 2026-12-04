@@ -112,5 +112,11 @@ pub(crate) fn tables() -> Value {
 /// scripts own no copies of its column names or enumerations.
 pub fn pointer_contract() -> Value {
     use crate::provenance::{POINTER_COLUMNS, POINTER_EXPECT, POINTER_KIND};
-    json!({"columns": POINTER_COLUMNS, "expect": POINTER_EXPECT, "kind": POINTER_KIND})
+    // hot_path = true may only target the performance-requirement kind (REQ-RAP-0018).
+    json!({
+        "columns": POINTER_COLUMNS,
+        "expect": POINTER_EXPECT,
+        "kind": POINTER_KIND,
+        "hot_path_target_prefix": crate::schema::RecordKind::Nfr.prefix(),
+    })
 }
