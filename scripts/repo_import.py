@@ -211,6 +211,12 @@ def apply(connection, repo_id, commit, records, hashes, pointer_rows, stamp):
         for table in record_tables()
         for row in connection.execute(f"SELECT {key} FROM {table}")
     }
+    # Imported record rows whose kind is the performance requirement (NFR); the
+    # schema contract names that kind's id prefix.
+    nfr_rows = {
+        record_id for record_id in known
+        if record_id.startswith(CONTRACT["hot_path_target_prefix"])
+    }
     wanted = {row[POINTER_KEY] for row in pointer_rows}
     removed_pointers = [
         dict(pointer_id=pointer, record_id=previous[pointer][0], repo_id=repo_id)
@@ -230,7 +236,7 @@ def apply(connection, repo_id, commit, records, hashes, pointer_rows, stamp):
                 f"import {row['record_id']} first or correct record in entry {row['_entry']}",
             ))
             continue
-        if row["hot_path"] and not row["record_id"].startswith(CONTRACT["hot_path_target_prefix"]):
+        if row["hot_path"] and row["record_id"] not in nfr_rows:
             issue = pointer_issue(
                 policy, row, "BAD_VALUE",
                 f"{row['source_file']} entry {row['_entry']} field hot_path is true but record "

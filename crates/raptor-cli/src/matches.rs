@@ -4,7 +4,6 @@
 
 use rusqlite::params;
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use std::path::Path;
 
 use crate::{
@@ -13,7 +12,7 @@ use crate::{
     freshness::repository_id,
     output::CliError,
     pointer_store,
-    scan::{ScanError, named_spans},
+    scan::{ScanError, named_spans, node_hash},
 };
 use raptor_core::query::QueryEngine;
 
@@ -86,7 +85,7 @@ pub fn regenerate(
         };
         for (file, start, end) in &spans {
             let bytes = tree.read(file)?;
-            let node_hash = format!("{:x}", Sha256::digest(&bytes[*start..*end]));
+            let node_hash = node_hash(&bytes[*start..*end]);
             transaction
                 .execute(
                     "INSERT INTO implementation_matches \

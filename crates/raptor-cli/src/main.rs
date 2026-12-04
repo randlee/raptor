@@ -43,6 +43,14 @@ enum Implements {
     /// Regenerate derived implementation_matches by running queries at a commit.
     Matches(MatchesArgs),
     /// Report, read-only, the hot-path pins a code change touches (touches are data).
+    ///
+    /// The baseline is the recorded matches of each hot_path pointer. Produce it in
+    /// this order: (1) import the repository (scripts/repo_import.py), (2) run
+    /// `raptor implements matches` at the verified commit, (3) re-import so the JSON
+    /// index carries the matches. `--db` sees matches after step 2; `--index` only
+    /// after step 3. The snapshot must be fresh (else SNAPSHOT_STALE). Every
+    /// completed comparison exits 0; typed errors exit 2.
+    #[command(verbatim_doc_comment)]
     Touch(TouchArgs),
 }
 

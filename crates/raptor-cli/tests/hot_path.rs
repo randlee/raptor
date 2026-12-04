@@ -99,15 +99,53 @@ impl Fixture {
     }
 
     fn pointer(&self, id: &str, record: &str, glob: &str, query: &str, hot: bool) {
+        self.pointer_in("rust", id, record, glob, query, hot);
+    }
+
+    fn pointer_in(
+        &self,
+        language: &str,
+        id: &str,
+        record: &str,
+        glob: &str,
+        query: &str,
+        hot: bool,
+    ) {
         Connection::open(self.db())
             .unwrap()
             .execute(
-                "INSERT INTO implementation_pointers VALUES (?1, ?2, ?3, ?4, 'rust', ?5, 'item', \
+                "INSERT INTO implementation_pointers VALUES (?1, ?2, ?3, ?4, ?8, ?5, 'item', \
                  'at_least_one', 'implementation', 'c0', ?6, '.raptor/implements/x.toml', \
                  '2026-01-01T00:00:00.000000000Z', ?7)",
-                (id, record, CODE, glob, query, HASH, hot),
+                (id, record, CODE, glob, query, HASH, hot, language),
             )
             .unwrap();
+    }
+
+    /// Every non-Git file under the fixture (DB, index, records, pointer and
+    /// source files) with its bytes.
+    fn inputs(&self) -> Vec<(PathBuf, Vec<u8>)> {
+        fn walk(dir: &Path, found: &mut Vec<(PathBuf, Vec<u8>)>) {
+            let mut entries: Vec<_> = fs::read_dir(dir)
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .collect();
+            entries.sort();
+            for path in entries {
+                if path.file_name().is_some_and(|name| name == ".git") {
+                    continue;
+                }
+                if path.is_dir() {
+                    walk(&path, found);
+                } else {
+                    let bytes = fs::read(&path).unwrap();
+                    found.push((path, bytes));
+                }
+            }
+        }
+        let mut found = Vec::new();
+        walk(&self.dir, &mut found);
+        found
     }
 
     /// Record the baseline: generate matches at the code repository's HEAD.
@@ -178,30 +216,50 @@ impl Fixture {
     }
 
     fn touch_with(&self, flag: &str, snapshot: &Path, base: &str, head: &str) -> (i32, Value) {
-        raptor(&[
+        self.touch_args(flag, snapshot, base, head, &[])
+    }
+
+    fn touch_args(
+        &self,
+        flag: &str,
+        snapshot: &Path,
+        base: &str,
+        head: &str,
+        extra: &[&str],
+    ) -> (i32, Value) {
+        let before = self.inputs();
+        let records = self.records();
+        let code = self.code();
+        let mut args = vec![
             "implements",
             "touch",
             "--records-root",
-            self.records().to_str().unwrap(),
+            records.to_str().unwrap(),
             "--repo-root",
-            self.code().to_str().unwrap(),
+            code.to_str().unwrap(),
             "--base",
             base,
             "--head",
             head,
             flag,
             snapshot.to_str().unwrap(),
-        ])
+        ];
+        args.extend(extra);
+        let result = raptor(&args);
+        assert!(self.inputs() == before, "touch changed an input file");
+        result
     }
 
-    /// Touch over the DB; also asserts the index snapshot gives the same answer
-    /// and that the DB is byte-identical afterwards.
+    /// Touch over the DB and the index: both give the same answer and every
+    /// input file is byte-identical afterwards.
     fn touch(&self, base: &str, head: &str) -> (i32, Value) {
-        let before = fs::read(self.db()).unwrap();
-        let from_db = self.touch_with("--db", &self.db(), base, head);
-        assert_eq!(fs::read(self.db()).unwrap(), before, "touch wrote the DB");
+        self.touch_extra(base, head, &[])
+    }
+
+    fn touch_extra(&self, base: &str, head: &str, extra: &[&str]) -> (i32, Value) {
+        let from_db = self.touch_args("--db", &self.db(), base, head, extra);
         let index = self.index();
-        let from_index = self.touch_with("--index", &index, base, head);
+        let from_index = self.touch_args("--index", &index, base, head, extra);
         assert_eq!(from_db, from_index, "index and DB snapshots disagree");
         from_db
     }
@@ -332,7 +390,8 @@ fn no_hot_pins_returns_empty_without_parsing() {
         (code, report),
         (
             0,
-            json!({"repo_id": CODE, "base": base, "head": head, "touched_pins": []})
+            json!({"repo_id": CODE, "base": base, "head": head, "touched_pins": [],
+                   "baselines_not_at_base": []})
         )
     );
 }
@@ -650,5 +709,392 @@ fn non_hot_pointer_requires_no_marker_but_its_marker_is_stray() {
             "src/hot.rs".to_owned(),
             json!(NFR)
         )]
+    );
+}
+
+// ---- REQ-RAP-0019 additional touch coverage ------------------------------
+
+/// Make the snapshot stale by committing a records change: HEAD moves too.
+fn stale_records(fixture: &Fixture) -> (String, String) {
+    let recorded = git(&fixture.records(), &["rev-parse", "HEAD"]);
+    write(
+        &fixture.records(),
+        &[("docs/requirements.md", "# Requirements\n\nchanged\n")],
+    );
+    let current = commit(&fixture.records(), "2026-03-01T00:00:00Z");
+    (recorded, current)
+}
+
+fn assert_stale(report: &Value, recorded: &str, current: &str) {
+    let error = &report["error"];
+    assert_eq!(error["code"], "SNAPSHOT_STALE", "{report}");
+    assert_eq!(error["details"]["recorded_commit"], recorded);
+    assert_eq!(error["details"]["current_commit"], current);
+    assert_eq!(
+        error["details"]["differing_paths"],
+        json!(["docs/requirements.md"])
+    );
+    let action = error["action"].as_str().unwrap();
+    assert!(
+        action.contains("import") && action.contains("raptor implements matches"),
+        "{action}"
+    );
+    assert!(report.get("touched_pins").is_none(), "no partial result");
+}
+
+#[test]
+fn stale_snapshot_is_refused_on_the_no_pin_fast_path() {
+    let fixture = Fixture::new("stalenopin", &[("src/hot.rs", HOT_RS)]);
+    let base = git(&fixture.code(), &["rev-parse", "HEAD"]);
+    let index = fixture.index();
+    let (recorded, current) = stale_records(&fixture);
+    for (flag, snapshot) in [("--db", fixture.db()), ("--index", index)] {
+        let (code, report) = fixture.touch_with(flag, &snapshot, &base, &base);
+        assert_eq!(code, 2);
+        assert_stale(&report, &recorded, &current);
+    }
+}
+
+#[test]
+fn stale_snapshot_is_refused_on_the_no_intersection_fast_path() {
+    let (fixture, base) = hot_fixture("stalenomatch");
+    let head = fixture.change(&[("README.md", "y\n")], "2026-02-02T00:00:00Z");
+    let index = fixture.index();
+    let (recorded, current) = stale_records(&fixture);
+    for (flag, snapshot) in [("--db", fixture.db()), ("--index", index)] {
+        let (code, report) = fixture.touch_with(flag, &snapshot, &base, &head);
+        assert_eq!(code, 2);
+        assert_stale(&report, &recorded, &current);
+    }
+}
+
+#[test]
+fn malformed_inputs_are_typed_errors_without_partial_results() {
+    let (fixture, base) = hot_fixture("malformed");
+    let garbage = fixture.dir.join("garbage.json");
+    fs::write(&garbage, "not json").unwrap();
+    let (code, report) = fixture.touch_with("--index", &garbage, &base, &base);
+    assert_eq!(
+        (code, &report["error"]["code"]),
+        (2, &json!("SNAPSHOT_INVALID"))
+    );
+
+    let mut index: Value = serde_json::from_slice(&fs::read(fixture.index()).unwrap()).unwrap();
+    index["implementation_matches"] = json!("not rows");
+    let bad = fixture.dir.join("bad-index.json");
+    fs::write(&bad, index.to_string()).unwrap();
+    let (code, report) = fixture.touch_with("--index", &bad, &base, &base);
+    assert_eq!(
+        (code, &report["error"]["code"]),
+        (2, &json!("SNAPSHOT_INVALID"))
+    );
+
+    let (code, report) = fixture.touch_with("--db", &fixture.db(), "no-such-revision", &base);
+    assert_eq!(
+        (code, &report["error"]["code"]),
+        (2, &json!("COMMIT_UNREADABLE"))
+    );
+    assert!(report.get("touched_pins").is_none());
+}
+
+#[test]
+fn query_failure_is_a_typed_error_not_a_clean_result() {
+    let fixture = Fixture::new("queryfail", &[("src/hot.rs", HOT_RS)]);
+    fixture.pointer("ptr-bad", NFR, "src/hot.rs", "(function_item @item", true);
+    let base = git(&fixture.code(), &["rev-parse", "HEAD"]);
+    // A recorded (empty) generation, so the failure is the head query itself.
+    Connection::open(fixture.db())
+        .unwrap()
+        .execute(
+            "INSERT INTO match_generations VALUES ('ptr-bad', ?1)",
+            [&base],
+        )
+        .unwrap();
+    let head = fixture.change(
+        &[("src/hot.rs", "fn hot() { 2 }\n")],
+        "2026-02-02T00:00:00Z",
+    );
+    for (flag, snapshot) in [("--db", fixture.db()), ("--index", fixture.index())] {
+        let (code, report) = fixture.touch_with(flag, &snapshot, &base, &head);
+        assert_eq!(
+            (code, &report["error"]["code"]),
+            (2, &json!("QUERY_FAILED"))
+        );
+        assert!(report.get("touched_pins").is_none());
+    }
+}
+
+#[test]
+fn duplicates_added_captures_and_deleted_files_end_to_end() {
+    let fixture = Fixture::new(
+        "multiset",
+        &[
+            ("src/a.rs", "fn hot() {}\nfn hot() {}\n"),
+            ("src/b.rs", "fn hot() {}\n"),
+            ("src/gone.rs", "fn hot() {}\n"),
+        ],
+    );
+    fixture.pointer("ptr-hot", NFR, "src", HOT_QUERY, true);
+    fixture.baseline();
+    let base = git(&fixture.code(), &["rev-parse", "HEAD"]);
+    fs::remove_file(fixture.code().join("src/gone.rs")).unwrap();
+    let head = fixture.change(
+        &[
+            // One of two identical captures removed.
+            ("src/a.rs", "fn hot() {}\n"),
+            // A second capture added beside an unchanged one.
+            ("src/b.rs", "fn hot() {}\nfn hot() { 2 }\n"),
+        ],
+        "2026-02-02T00:00:00Z",
+    );
+    let (code, report) = fixture.touch(&base, &head);
+    assert_eq!(code, 0);
+    let same = hash("fn hot() {}");
+    assert_eq!(
+        report["touched_pins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|pin| (
+                pin["file"].clone(),
+                pin["recorded"].clone(),
+                pin["head"].clone()
+            ))
+            .collect::<Vec<_>>(),
+        [
+            (
+                json!("src/a.rs"),
+                json!([{"start_byte": 12, "end_byte": 23, "node_hash": same}]),
+                json!([])
+            ),
+            (
+                json!("src/b.rs"),
+                json!([]),
+                json!([{"start_byte": 12, "end_byte": 26, "node_hash": hash("fn hot() { 2 }")}])
+            ),
+            (
+                json!("src/gone.rs"),
+                json!([{"start_byte": 0, "end_byte": 11, "node_hash": same}]),
+                json!([])
+            ),
+        ]
+    );
+}
+
+#[test]
+fn record_filter_selects_only_that_nfrs_pins() {
+    let fixture = Fixture::new(
+        "recordfilter",
+        &[("src/hot.rs", HOT_RS), ("src/fast.rs", "fn hot() {}\n")],
+    );
+    fixture.pointer("ptr-one", NFR, "src/hot.rs", HOT_QUERY, true);
+    fixture.pointer("ptr-two", "NFR-FIX-0002", "src/fast.rs", HOT_QUERY, true);
+    fixture.baseline();
+    let base = git(&fixture.code(), &["rev-parse", "HEAD"]);
+    let head = fixture.change(
+        &[
+            ("src/hot.rs", "fn hot() { 2 }\n"),
+            ("src/fast.rs", "fn hot() { 3 }\n"),
+        ],
+        "2026-02-02T00:00:00Z",
+    );
+    let ids = |report: &Value| -> Vec<String> {
+        report["touched_pins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|pin| pin["pointer_id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let (code, all) = fixture.touch(&base, &head);
+    assert_eq!(
+        (code, ids(&all)),
+        (0, vec!["ptr-one".to_owned(), "ptr-two".to_owned()])
+    );
+    let (code, one) = fixture.touch_extra(&base, &head, &["--record", "NFR-FIX-0002"]);
+    assert_eq!((code, ids(&one)), (0, vec!["ptr-two".to_owned()]));
+}
+
+#[test]
+fn baseline_generation_not_at_base_is_flagged() {
+    let (fixture, generated) = hot_fixture("notatbase");
+    let base = fixture.change(&[("README.md", "y\n")], "2026-02-02T00:00:00Z");
+    let head = fixture.change(&[("README.md", "z\n")], "2026-02-03T00:00:00Z");
+    let (code, report) = fixture.touch(&base, &head);
+    assert_eq!(code, 0);
+    assert_eq!(
+        report["baselines_not_at_base"],
+        json!([{"pointer_id": "ptr-hot", "record_id": NFR, "baseline_commit": generated}])
+    );
+    let (_, at_base) = fixture.touch(&generated, &head);
+    assert_eq!(at_base["baselines_not_at_base"], json!([]));
+}
+
+// ---- REQ-RAP-0020 additional marker coverage -----------------------------
+
+fn validate_unchanged(fixture: &Fixture, filters: &[&str]) -> (i32, Value) {
+    let before = fixture.inputs();
+    let result = validate(fixture, filters);
+    assert!(fixture.inputs() == before, "validate changed an input file");
+    result
+}
+
+#[test]
+fn filters_scope_markers_and_unselected_markers_only_fail_unfiltered() {
+    let hot = format!("{MARKER}\nfn hot() {{}}\n");
+    let stray = "// HOT PATH NFR-FIX-0003: change only to improve its benchmark\nfn c() {}\n";
+    let fixture = marker_fixture("scoped", &[("src/hot.rs", &hot), ("tools/stray.rs", stray)]);
+    fixture.pointer("ptr-hot", NFR, "src/hot.rs", HOT_QUERY, true);
+    let (code, all) = validate_unchanged(&fixture, &[]);
+    assert_eq!(code, 1);
+    assert_eq!(
+        reasons(&all),
+        [(
+            "MARKER_WITHOUT_POINTER".to_owned(),
+            "tools/stray.rs".to_owned(),
+            json!("NFR-FIX-0003")
+        )]
+    );
+    for filters in [
+        vec!["--repo", CODE],
+        vec!["--record", NFR],
+        vec!["--repo", CODE, "--record", NFR],
+    ] {
+        let (code, report) = validate_unchanged(&fixture, &filters);
+        assert_eq!(
+            (code, &report["marker_diagnostics"]),
+            (0, &json!([])),
+            "{filters:?}"
+        );
+    }
+}
+
+#[test]
+fn repo_filter_alone_and_with_record_report_selected_failures() {
+    let hot =
+        "fn hot() {}\n// HOT PATH NFR-FIX-0003: change only to improve its benchmark\nfn c() {}\n";
+    let fixture = marker_fixture("repofilter", &[("src/hot.rs", hot)]);
+    fixture.pointer("ptr-hot", NFR, "src/hot.rs", HOT_QUERY, true);
+    let missing = (
+        "POINTER_WITHOUT_MARKER".to_owned(),
+        "src/hot.rs".to_owned(),
+        json!(NFR),
+    );
+    for filters in [vec!["--repo", CODE], vec!["--repo", CODE, "--record", NFR]] {
+        let (code, report) = validate_unchanged(&fixture, &filters);
+        assert_eq!(
+            (code, reasons(&report)),
+            (1, vec![missing.clone()]),
+            "{filters:?}"
+        );
+    }
+    let (code, report) = validate_unchanged(&fixture, &["--repo", "urn:raptor:repo:none"]);
+    assert_eq!((code, &report["marker_diagnostics"]), (0, &json!([])));
+}
+
+#[test]
+fn mid_line_capture_start_takes_the_marker_on_the_line_above() {
+    let source = format!("{MARKER}\nconst A: u8 = 1; fn hot() {{}}\n");
+    let fixture = marker_fixture("midline", &[("src/hot.rs", &source)]);
+    fixture.pointer("ptr-hot", NFR, "src/hot.rs", HOT_QUERY, true);
+    let (code, report) = validate_unchanged(&fixture, &[]);
+    assert_eq!(
+        (code, &report["marker_diagnostics"]),
+        (0, &json!([])),
+        "{report}"
+    );
+}
+
+#[test]
+fn unrelated_comment_between_marker_and_node_detaches_the_marker() {
+    let source = format!("{MARKER}\n// unrelated\nfn hot() {{}}\n");
+    let fixture = marker_fixture("unrelated", &[("src/hot.rs", &source)]);
+    fixture.pointer("ptr-hot", NFR, "src/hot.rs", HOT_QUERY, true);
+    let (code, report) = validate_unchanged(&fixture, &[]);
+    assert_eq!(code, 1);
+    assert_eq!(
+        reasons(&report),
+        [
+            (
+                "MARKER_WITHOUT_POINTER".to_owned(),
+                "src/hot.rs".to_owned(),
+                json!(NFR)
+            ),
+            (
+                "POINTER_WITHOUT_MARKER".to_owned(),
+                "src/hot.rs".to_owned(),
+                json!(NFR)
+            ),
+        ]
+    );
+}
+
+#[test]
+fn wrong_id_yields_exactly_two_diagnostics_with_marker_and_node_spans() {
+    let wrong = "// HOT PATH NFR-FIX-0002: change only to improve its benchmark";
+    let source = format!("{wrong}\nfn hot() {{}}\n");
+    let fixture = marker_fixture("wrongspans", &[("src/hot.rs", &source)]);
+    fixture.pointer("ptr-hot", NFR, "src/hot.rs", HOT_QUERY, true);
+    let (code, report) = validate_unchanged(&fixture, &[]);
+    assert_eq!(code, 1);
+    let node_start = wrong.len() + 1;
+    let summary: Vec<Value> = report["marker_diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| {
+            json!([
+                item["reason"],
+                item["record_id"],
+                item["pointer_id"],
+                item["span"]
+            ])
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            json!(["MARKER_WITHOUT_POINTER", "NFR-FIX-0002", null,
+                   {"start_byte": 0, "end_byte": wrong.len(), "line": 1}]),
+            json!(["POINTER_WITHOUT_MARKER", NFR, "ptr-hot",
+                   {"start_byte": node_start, "end_byte": node_start + 11, "line": 2}]),
+        ]
+    );
+}
+
+#[test]
+fn python_markers_follow_the_same_rules() {
+    let good =
+        "# HOT PATH NFR-FIX-0001: change only to improve its benchmark\ndef hot():\n    pass\n";
+    let missing = "def hot():\n    pass\n";
+    let literal = "S = \"# HOT PATH NFR-FIX-0001: change only to improve its benchmark\"\n";
+    let invalid = "# HOT PATH NFR-FIX-0001 change it\nx = 1\n";
+    let fixture = marker_fixture(
+        "python",
+        &[
+            ("app/good.py", good),
+            ("app/missing.py", missing),
+            ("app/literal.py", literal),
+            ("tools/invalid.py", invalid),
+        ],
+    );
+    let query = r#"(function_definition name: (identifier) @name (#eq? @name "hot")) @item"#;
+    fixture.pointer_in("python", "ptr-py", NFR, "app", query, true);
+    let (code, report) = validate_unchanged(&fixture, &[]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        reasons(&report),
+        [
+            (
+                "POINTER_WITHOUT_MARKER".to_owned(),
+                "app/missing.py".to_owned(),
+                json!(NFR)
+            ),
+            (
+                "INVALID_MARKER".to_owned(),
+                "tools/invalid.py".to_owned(),
+                json!(NFR)
+            ),
+        ]
     );
 }

@@ -4,7 +4,6 @@
 //! baseline; only changed head files matching a hot pointer glob are parsed.
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -18,8 +17,9 @@ use crate::{
     freshness::{self, Snapshot, State, repository_id},
     output::CliError,
     pointer_store::{self, Pointer},
+    scan::{node_hash, source_spans},
 };
-use raptor_core::query::{QueryEngine, QueryError};
+use raptor_core::query::QueryEngine;
 
 /// One captured node: byte span and SHA-256 of its exact bytes.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -49,6 +49,15 @@ pub struct Report {
     pub base: String,
     pub head: String,
     pub touched_pins: Vec<TouchedPin>,
+    /// Selected pins whose compared baseline generation is not at `base`.
+    pub baselines_not_at_base: Vec<BaselineNote>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct BaselineNote {
+    pub pointer_id: String,
+    pub record_id: String,
+    pub baseline_commit: String,
 }
 
 /// A hot pointer with its recorded baseline matches, grouped by file.
@@ -109,8 +118,9 @@ pub fn run(
                 fresh.recorded_commit.as_deref().unwrap_or("none"),
                 fresh.current_commit
             ),
-            action: "Re-run the deliberate repository import to regenerate the snapshot, then \
-                     regenerate matches; nothing was changed."
+            action: "Regenerate the snapshot: run the repository import (scripts/repo_import.py), \
+                     then `raptor implements matches`, then re-import to refresh the index; \
+                     nothing was changed."
                 .to_owned(),
             details: Some(serde_json::json!({
                 "repo_id": fresh.repo_id,
@@ -128,6 +138,15 @@ pub fn run(
         Snapshot::Index(path) => load_index(path, &repo_id, record)?,
     };
     let pins = baseline(pointers, matches, generations, &base)?;
+    let baselines_not_at_base = pins
+        .iter()
+        .filter(|pin| pin.baseline_commit != base)
+        .map(|pin| BaselineNote {
+            pointer_id: pin.pointer.id.clone(),
+            record_id: pin.pointer.record_id.clone(),
+            baseline_commit: pin.baseline_commit.clone(),
+        })
+        .collect();
     let touched_pins = if pins.is_empty() {
         Vec::new()
     } else {
@@ -150,6 +169,7 @@ pub fn run(
         base,
         head,
         touched_pins,
+        baselines_not_at_base,
     })
 }
 
@@ -216,25 +236,18 @@ fn captures(
     pointer: &Pointer,
     source: &[u8],
 ) -> Result<Vec<Node>, CliError> {
-    let found = engine
-        .captures(&pointer.language, &pointer.query, source)
-        .map_err(|error: QueryError| CliError {
-            code: "QUERY_FAILED",
-            message: format!("pointer {}: {error}", pointer.id),
-            action: "Correct the pointer query or source; nothing was changed.".to_owned(),
-            details: None,
-        })?;
-    let spans: BTreeSet<(usize, usize)> = found
-        .into_iter()
-        .filter(|capture| capture.name == pointer.capture)
-        .map(|capture| (capture.start_byte, capture.end_byte))
-        .collect();
+    let spans = source_spans(engine, pointer, source).map_err(|error| CliError {
+        code: "QUERY_FAILED",
+        message: format!("pointer {}: {error}", pointer.id),
+        action: "Correct the pointer query or language; nothing was changed.".to_owned(),
+        details: None,
+    })?;
     Ok(spans
         .into_iter()
         .map(|(start, end)| Node {
             start_byte: start,
             end_byte: end,
-            node_hash: format!("{:x}", Sha256::digest(&source[start..end])),
+            node_hash: node_hash(&source[start..end]),
         })
         .collect())
 }
@@ -439,7 +452,7 @@ fn changed_paths(root: &Path, base: &str, head: &str) -> Result<Vec<String>, Cli
 #[cfg(test)]
 mod tests {
     use super::*;
-    use raptor_core::query::Capture;
+    use raptor_core::query::{Capture, QueryError};
     use std::cell::RefCell;
 
     /// Records each source it is asked to query, then delegates to tree-sitter.
@@ -466,7 +479,7 @@ mod tests {
             files.entry((*file).to_owned()).or_default().push(Node {
                 start_byte: 0,
                 end_byte: text.len(),
-                node_hash: format!("{:x}", Sha256::digest(text.as_bytes())),
+                node_hash: node_hash(text.as_bytes()),
             });
         }
         Pin {

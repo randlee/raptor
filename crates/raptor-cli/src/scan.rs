@@ -1,6 +1,7 @@
 //! Run one pointer's query over a set of files and keep only its named capture.
 
 use raptor_core::query::{QueryEngine, QueryError};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
 use crate::{code_tree::CodeTree, output::CliError, pointer_store::Pointer};
@@ -24,16 +25,35 @@ pub fn named_spans(
     let mut spans = BTreeSet::new();
     for file in files {
         let source = tree.read(file).map_err(ScanError::Input)?;
-        match engine.captures(&pointer.language, &pointer.query, &source) {
-            Ok(captures) => spans.extend(
-                captures
-                    .into_iter()
-                    .filter(|capture| capture.name == pointer.capture)
-                    .map(|capture| (file.clone(), capture.start_byte, capture.end_byte)),
-            ),
-            Err(QueryError::Source(_)) => {}
-            Err(error) => return Err(ScanError::Query(error)),
-        }
+        spans.extend(
+            source_spans(engine, pointer, &source)
+                .map_err(ScanError::Query)?
+                .into_iter()
+                .map(|(start, end)| (file.clone(), start, end)),
+        );
     }
     Ok(spans)
+}
+
+/// Distinct named-capture byte spans in one source. A source that is not
+/// UTF-8 or does not parse yields no spans, as in `named_spans`.
+pub fn source_spans(
+    engine: &dyn QueryEngine,
+    pointer: &Pointer,
+    source: &[u8],
+) -> Result<BTreeSet<(usize, usize)>, QueryError> {
+    match engine.captures(&pointer.language, &pointer.query, source) {
+        Ok(captures) => Ok(captures
+            .into_iter()
+            .filter(|capture| capture.name == pointer.capture)
+            .map(|capture| (capture.start_byte, capture.end_byte))
+            .collect()),
+        Err(QueryError::Source(_)) => Ok(BTreeSet::new()),
+        Err(error) => Err(error),
+    }
+}
+
+/// REQ-RAP-0015 node_hash: SHA-256 of the exact captured bytes, lowercase hex.
+pub fn node_hash(captured: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(captured))
 }
