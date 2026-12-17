@@ -58,3 +58,21 @@ It establishes identity only; extraction does not create or update it.
 
 The configuration has no locks, transactions, profile versions, or runtime
 directories. Output paths remain explicit command-line arguments.
+
+## Implementation pointers and import
+
+`.raptor/implements/<RECORD-ID>.toml` holds one record's committed
+implementation pointers as a nonempty `[[pointers]]` array (REQ-RAP-0013).
+`scripts/repo_import.py --project-root <repo> --db <path> [--index <path>]`
+imports one repository's records and pointers, applying only that
+repository's inventory delta in one transaction, and stamps the database and
+index with the repository's source digests and HEAD. `repo_id` comes from
+`identity.json`. `raptor implements freshness --records-root <repo>
+(--index <path> | --db <path>)` reports, read-only, whether that stamp still
+matches the repository.
+`raptor implements validate --db <path> --repo-root <checkout>... [--repo <id>]
+[--record <id>]` checks every selected pointer against working-tree code and
+never writes. `raptor implements matches --db <path> --repo-root <checkout>
+--commit <rev> [--record <id>]` regenerates the derived
+`implementation_matches` rows for that commit. Queries use tree-sitter query
+syntax (as sitr does); supported languages are `rust` and `python`.

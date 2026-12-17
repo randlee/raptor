@@ -356,6 +356,7 @@ pub fn sql_ddl() -> String {
         "CREATE VIEW edges AS {};",
         edges.join(" UNION ALL ")
     ));
+    statements.push(crate::provenance::ddl());
     statements.join("\n")
 }
 
