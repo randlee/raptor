@@ -126,7 +126,7 @@
       "supersedes": null,
       "superseded_by": null,
       "requirement_statement": {
-        "text": "Quality is expected.",
+        "text": "The hot loop completes in under 1 ms at p99 by avoiding heap allocation and reusing preallocated buffers.",
         "statements": [
           {
             "modal": "Must",

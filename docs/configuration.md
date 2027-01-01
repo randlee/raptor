@@ -27,6 +27,20 @@ generated runtime state.
 accepts and ignores both values. Its `[files]` table names `scan`, `routing`,
 and `identity` artifacts relative to `.raptor/`.
 
+`raptor.toml` also accepts `record_id_digits`, the number of digits in a record
+id's number: `4` (the default, `ADR-0061`) or `3` (`ADR-061`). Omit it to keep
+four digits. Any other value, including a string or a boolean, is an error that
+names the allowed values (`record_id_digits of 3 or 4`). The setting applies to
+this repository only and to every id it reads: record headings and references,
+pointer files (`record = "..."`), and the hot-path markers
+`raptor implements validate` checks (`HOT PATH NFR-<PRODUCT>-<digits>`). A
+repository set to `3` rejects four-digit ids, and the reverse. The Python
+scripts and `raptor implements validate` read the setting from the repository
+root. `extract.py` records a non-default value as `metadata.record_id_digits` in
+its index so `load_sqlite.py` applies the same width; `raptor_query.py get`
+takes `--repo-root <repo>` to validate the ids you pass (without it, four
+digits).
+
 `sources.toml` accepts `schema_version` and contains `[[sources]]` entries with a unique `name`, a
 repository-relative `root`, non-empty `include` globs, and optional `exclude`
 globs. The extractor reads only Markdown files selected by an include glob and
@@ -58,3 +72,21 @@ It establishes identity only; extraction does not create or update it.
 
 The configuration has no locks, transactions, profile versions, or runtime
 directories. Output paths remain explicit command-line arguments.
+
+## Implementation pointers and import
+
+`.raptor/implements/<RECORD-ID>.toml` holds one record's committed
+implementation pointers as a nonempty `[[pointers]]` array (REQ-RAP-0013).
+`scripts/repo_import.py --project-root <repo> --db <path> [--index <path>]`
+imports one repository's records and pointers, applying only that
+repository's inventory delta in one transaction, and stamps the database and
+index with the repository's source digests and HEAD. `repo_id` comes from
+`identity.json`. `raptor implements freshness --records-root <repo>
+(--index <path> | --db <path>)` reports, read-only, whether that stamp still
+matches the repository.
+`raptor implements validate --db <path> --repo-root <checkout>... [--repo <id>]
+[--record <id>]` checks every selected pointer against working-tree code and
+never writes. `raptor implements matches --db <path> --repo-root <checkout>
+--commit <rev> [--record <id>]` regenerates the derived
+`implementation_matches` rows for that commit. Queries use tree-sitter query
+syntax (as sitr does); supported languages are `rust` and `python`.

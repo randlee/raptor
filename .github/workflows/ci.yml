@@ -109,8 +109,27 @@ jobs:
       - if: ${{ needs.ci-scope.outputs.runtime == 'true' }}
         run: pip install .
 
+      # End-to-end pointer tests drive the raptor CLI built from this commit.
+      - name: Install Rust toolchain
+        if: ${{ needs.ci-scope.outputs.runtime == 'true' }}
+        uses: dtolnay/rust-toolchain@1.94.1
+
+      - if: ${{ needs.ci-scope.outputs.runtime == 'true' }}
+        run: cargo build -p raptor-cli
+
       - if: ${{ needs.ci-scope.outputs.runtime == 'true' }}
         run: python -m pytest -q tests
+
+      # uv's Python is statically linked: an extension that links libpython aborts on import.
+      - if: ${{ needs.ci-scope.outputs.runtime == 'true' }}
+        uses: astral-sh/setup-uv@v6
+
+      - name: uv Python import smoke
+        if: ${{ needs.ci-scope.outputs.runtime == 'true' }}
+        run: |
+          uv venv -p 3.11 --managed-python /tmp/uv-venv
+          uv pip install -p /tmp/uv-venv/bin/python .
+          /tmp/uv-venv/bin/python -c "import raptor_schema"
 
   fmt:
     name: Format check
@@ -126,7 +145,7 @@ jobs:
 
       - name: Install Rust toolchain
         if: ${{ needs.ci-scope.outputs.runtime == 'true' }}
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.94.1
         with:
           components: rustfmt
 
@@ -148,7 +167,7 @@ jobs:
 
       - name: Install Rust toolchain
         if: ${{ needs.ci-scope.outputs.runtime == 'true' }}
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.94.1
 
       - name: Cache cargo registry
         if: ${{ needs.ci-scope.outputs.runtime == 'true' }}
@@ -195,7 +214,7 @@ jobs:
 
       - name: Install Rust toolchain
         if: ${{ needs.ci-scope.outputs.runtime == 'true' }}
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.94.1
 
       - name: Cache cargo registry
         if: ${{ needs.ci-scope.outputs.runtime == 'true' }}

@@ -35,9 +35,9 @@ def test_every_heading_id_reaches_rust_before_routing(document, monkeypatch, inv
         validate(original_kind, invalid)
     calls = []
 
-    def traced_validation(kind, value):
+    def traced_validation(kind, value, *id_digits):
         calls.append((kind, value))
-        return validate(original_kind if kind == "HeadingIdentity" else kind, value)
+        return validate(original_kind if kind == "HeadingIdentity" else kind, value, *id_digits)
 
     monkeypatch.setattr(raptor_schema, "json_schema", lambda: json.dumps(definitions))
     monkeypatch.setattr(raptor_schema, "validate_scalar", traced_validation)
@@ -63,9 +63,9 @@ def test_valid_heading_is_validated_once_before_its_record_fields(document, monk
     original = raptor_schema.validate_scalar
     calls = []
 
-    def traced_validation(kind, value):
+    def traced_validation(kind, value, *id_digits):
         calls.append((kind, value))
-        return original(kind, value)
+        return original(kind, value, *id_digits)
 
     monkeypatch.setattr(raptor_schema, "validate_scalar", traced_validation)
     result = qualify(root, text)

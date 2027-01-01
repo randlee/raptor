@@ -8,4 +8,6 @@ version = "0.1.0"
 
 [tool.maturin]
 manifest-path = "crates/raptor-schema/Cargo.toml"
-features = ["python"]
+# extension-module: do not link libpython (uv Python is static; linking it loads a
+# second interpreter and aborts on import). Kept out of Cargo.toml so cargo test links.
+features = ["python", "pyo3/extension-module"]

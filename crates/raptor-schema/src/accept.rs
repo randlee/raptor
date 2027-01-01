@@ -95,6 +95,9 @@ struct Walker<'a> {
     definitions: &'a schemars::Map<String, schemars::schema::Schema>,
     ids: BTreeMap<String, Id>,
     typed: bool,
+    digits: IdDigits,
+    /// A typed walk found an id that decodes but misses `digits`.
+    width_violation: bool,
 }
 
 impl Walker<'_> {
@@ -175,18 +178,21 @@ impl Walker<'_> {
         use ErrorCategory::TypeMismatch;
         if let Some(reference) = &schema.reference {
             let name = reference.trim_start_matches("#/definitions/");
-            if !self.typed
-                && let Some(kind) = ScalarKind::parse(name)
+            if let Some(kind) = ScalarKind::parse(name)
                 && let Some(text) = value.as_str()
             {
-                if matches!(kind, ScalarKind::Id) {
-                    match Id::try_from(text.to_owned()) {
+                if self.typed {
+                    // Serde decoded an id of either width; only the width is left to check.
+                    self.width_violation |= matches!(kind, ScalarKind::Id)
+                        && validate_typed_scalar(kind, text, self.digits).is_err();
+                } else if matches!(kind, ScalarKind::Id) {
+                    match Id::parse(text.to_owned(), self.digits) {
                         Ok(id) => {
                             self.ids.insert(path.to_owned(), id);
                         }
                         Err(failure) => return Some(vec![failure.at(path, item)]),
                     }
-                } else if let Err(failure) = validate_typed_scalar(kind, text) {
+                } else if let Err(failure) = validate_typed_scalar(kind, text, self.digits) {
                     return Some(vec![failure.at(path, item)]);
                 }
             }
@@ -259,13 +265,26 @@ fn check_record(
     fields: &[emit::FieldMeta],
     table: TableId,
     decoded: Option<&DecodedRow>,
+    digits: IdDigits,
 ) -> Vec<Error> {
-    let mut walker = Walker {
-        definitions: &schema.definitions,
-        ids: BTreeMap::new(),
-        typed: decoded.is_some(),
+    let walk = |typed| {
+        let mut walker = Walker {
+            definitions: &schema.definitions,
+            ids: BTreeMap::new(),
+            typed,
+            digits,
+            width_violation: false,
+        };
+        let errors = walker.walk(record, &schema.schema, "", None);
+        (walker, errors)
     };
-    let mut errors = walker.walk(record, &schema.schema, "", None);
+    let (mut walker, mut errors) = walk(decoded.is_some());
+    let mut decoded = decoded;
+    if walker.width_violation {
+        // Re-walk untyped so the width error is reported like any other invalid id.
+        decoded = None;
+        (walker, errors) = walk(false);
+    }
     let root = match decoded {
         Some(DecodedRow::Requirement(row)) => Some(&row.identity.id),
         Some(DecodedRow::Decision(row)) => Some(&row.identity.id),
@@ -333,13 +352,14 @@ fn process_records<'a>(
     schema: &schemars::schema::RootSchema,
     fields: &[emit::FieldMeta],
     duplicates: &crate::inventory::DuplicateIndex,
+    digits: IdDigits,
 ) {
     let table = kind.name();
     for (position, record) in records {
         // Decode once on the success path. The schema walk still enforces
         // explicit canonical keys, including optional source fields.
         let decoded = decode_record(kind, record);
-        let mut errors = check_record(record, schema, fields, kind, decoded.as_ref().ok());
+        let mut errors = check_record(record, schema, fields, kind, decoded.as_ref().ok(), digits);
         if let Some(error) = record
             .get("id")
             .and_then(Value::as_str)
@@ -374,6 +394,11 @@ fn process_records<'a>(
 }
 
 pub fn accept(input: &str) -> Accepted {
+    accept_with_digits(input, IdDigits::default())
+}
+
+/// Like [`accept`], with a repository's id digit count.
+pub fn accept_with_digits(input: &str, digits: IdDigits) -> Accepted {
     use ErrorCategory::*;
     let mut accepted = Accepted {
         batch: Batch::new(),
@@ -434,6 +459,7 @@ pub fn accept(input: &str) -> Accepted {
             &compiled.definition,
             &compiled.fields,
             &duplicates,
+            digits,
         );
     }
     accepted
