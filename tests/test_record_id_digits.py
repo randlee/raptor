@@ -9,6 +9,7 @@ import pytest
 import raptor_schema
 from corpus_support import ROOT, extract, load_run, project, run
 from scripts.raptor_query import main as query_main
+from scripts.repo_config import ConfigError, record_id_digits
 
 FOUR = re.compile(r"\b((?:REQ|NFR|ADR)-[A-Z]+-)0(\d{3})\b")
 
@@ -93,3 +94,9 @@ def test_query_reports_invalid_config(tmp_path, capsys):
     assert code == 1
     error = json.loads(capsys.readouterr().out)["error"]
     assert error["code"] == "INVALID_CONFIG" and "record_id_digits of 3 or 4" in error["message"]
+
+
+def test_unreadable_config_is_a_typed_error_not_the_default(tmp_path):
+    (tmp_path / ".raptor/raptor.toml").mkdir(parents=True)
+    with pytest.raises(ConfigError, match="raptor.toml: unreadable"):
+        record_id_digits(tmp_path)
