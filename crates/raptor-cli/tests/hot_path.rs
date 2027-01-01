@@ -606,6 +606,48 @@ fn correctly_marked_nodes_pass_including_attached_doc_and_attributes() {
 }
 
 #[test]
+fn marker_digits_follow_the_checkout_record_id_digits_setting() {
+    let hot = format!("{MARKER}\nfn hot() {{}}\n");
+    let fixture = marker_fixture("digits", &[("src/hot.rs", &hot)]);
+    fixture.pointer("ptr-hot", NFR, "src/hot.rs", HOT_QUERY, true);
+    let (code, report) = validate(&fixture, &[]);
+    assert_eq!(
+        (code, &report["marker_diagnostics"]),
+        (0, &json!([])),
+        "{report}"
+    );
+    let config = fixture.code().join(".raptor/raptor.toml");
+    fs::write(&config, "record_id_digits = 3\n").unwrap();
+    let (code, report) = validate(&fixture, &[]);
+    assert_eq!(code, 1, "{report}");
+    assert_eq!(
+        reasons(&report),
+        [
+            (
+                "INVALID_MARKER".to_owned(),
+                "src/hot.rs".to_owned(),
+                Value::Null
+            ),
+            (
+                "POINTER_WITHOUT_MARKER".to_owned(),
+                "src/hot.rs".to_owned(),
+                json!(NFR)
+            ),
+        ]
+    );
+    fs::write(&config, "record_id_digits = 5\n").unwrap();
+    let (code, report) = validate(&fixture, &[]);
+    assert_eq!(code, 2, "{report}");
+    assert_eq!(report["error"]["code"], "CONFIG_INVALID", "{report}");
+    assert!(
+        report["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("record_id_digits of 3 or 4")
+    );
+}
+
+#[test]
 fn marker_mismatches_fail_validate_with_typed_diagnostics() {
     let hot = "// HOT PATH NFR-FIX-0002: change only to improve its benchmark\nfn hot() {}\n\
                \n// unrelated\n// HOT PATH NFR-FIX-0001: change only to improve its benchmark\n\

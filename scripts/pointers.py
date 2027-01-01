@@ -10,8 +10,10 @@ from pathlib import Path, PurePosixPath
 import raptor_schema
 
 if __package__:
+    from .repo_config import record_id_digits
     from .schema_json import schemas
 else:
+    from repo_config import record_id_digits
     from schema_json import schemas
 
 POINTER_DIR = Path(".raptor/implements")
@@ -102,6 +104,7 @@ class PointerFile:
 
     def __init__(self, root, path, policy):
         self.root, self.path, self.policy = root, path, policy
+        self.id_digits = record_id_digits(root)
         self.file = path.relative_to(root).as_posix()
         self.lines = path.read_text(encoding="utf-8").splitlines()
         self.issues, self.entries = [], []
@@ -222,7 +225,7 @@ class PointerFile:
         )
         if field == "record":
             try:
-                raptor_schema.validate_scalar(identifier_scalar(), value)
+                raptor_schema.validate_scalar(identifier_scalar(), value, self.id_digits)
             except raptor_schema.SchemaError as error:
                 bad(f"{error.category}: {error.message}")
                 return

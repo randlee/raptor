@@ -15,10 +15,12 @@ if __package__:
     from .diagnostics import format_text, group_issues
     from .markdown_splitter import split
     from .qualify import Qualifier
+    from .repo_config import DEFAULT_ID_DIGITS
 else:
     from diagnostics import format_text, group_issues
     from markdown_splitter import split
     from qualify import Qualifier
+    from repo_config import DEFAULT_ID_DIGITS
 
 
 def inventory(root, sources):
@@ -54,7 +56,7 @@ def build_index(root):
         text = file.read_text()
         qualifier.qualify(split(file.relative_to(root), text), text)
     qualifier.source_inventory.finalize(qualifier)
-    accepted = json.loads(raptor_schema.accept(json.dumps(qualifier.rows)))
+    accepted = json.loads(raptor_schema.accept(json.dumps(qualifier.rows), qualifier.id_digits))
     for error in accepted["errors"]:
         qualifier.map_error(error)
     issues = sorted(qualifier.issues, key=lambda item: (item["file"], item["line"], item["column"]))
@@ -70,6 +72,8 @@ def build_index(root):
         files=len(files),
         records=summary["records"],
     )
+    if qualifier.id_digits != DEFAULT_ID_DIGITS:
+        metadata["record_id_digits"] = qualifier.id_digits
     return dict(
         metadata=metadata, **accepted["batch"], diagnostics=dict(issues=issues, summary=summary)
     )

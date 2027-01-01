@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 import sc_compose as sc
 from corpus_support import ROOT, extract, load_run, run
+from scripts.markdown_renderer import ComposeError, checked, compose
 from scripts.schema_json import schemas
 
 FIXTURES = ROOT / "tests/fixtures/authoring"
@@ -15,7 +16,9 @@ SAMPLES = {
     "nfr-new": ("nfr.json", "requirements"),
     "adr-new": ("adr.json", "decisions"),
 }
-STRICT = sc.ComposePolicy(strict_undeclared_variables=True, unknown_variable_policy="error")
+STRICT = checked(
+    sc.ComposePolicy.create(strict_undeclared_variables=True, unknown_variable_policy="error")
+)
 
 # Every optional section and label of each table, filled with resolvable values.
 LINKS = {
@@ -64,13 +67,7 @@ def sample(template):
 
 
 def render(template, variables):
-    request = sc.ComposeRequest(
-        root=ROOT,
-        mode=sc.ComposeMode.file(f"templates/{template}.md.j2"),
-        vars_input=variables,
-        policy=STRICT,
-    )
-    return sc.compose_file(request).rendered_text.rstrip() + "\n"
+    return compose(ROOT, f"templates/{template}.md.j2", variables, STRICT)
 
 
 def project(tmp_path: Path, overrides=None) -> Path:
@@ -185,5 +182,6 @@ def test_missing_required_body_is_reported_by_import(tmp_path, template, missing
 
 @pytest.mark.parametrize("template", SAMPLES)
 def test_unknown_variable_is_refused(template):
-    with pytest.raises(sc.ScValidationError):
+    with pytest.raises(ComposeError) as refused:
         render(template, sample(template) | {"mustnot": ["misspelled"]})
+    assert refused.value.code == "ERR_VAL_EXTRA_INPUT"

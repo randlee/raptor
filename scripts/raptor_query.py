@@ -11,9 +11,11 @@ from pathlib import Path
 import raptor_schema
 
 if __package__:
+    from .repo_config import ConfigError, DEFAULT_ID_DIGITS, record_id_digits
     from .schema_json import resolve, schemas
     from .sqlite_records import decode
 else:
+    from repo_config import ConfigError, DEFAULT_ID_DIGITS, record_id_digits
     from schema_json import resolve, schemas
     from sqlite_records import decode
 
@@ -34,7 +36,9 @@ error codes:
   DB_NOT_FOUND    --db does not name an existing file
   DB_NOT_RAPTOR   the file is not a SQLite database with the current Raptor
                   schema; rebuild it with scripts/extract.py and load_sqlite.py
-  INVALID_ID      an argument is not a Raptor id (<TYPE>-<DOMAIN>-<NNNN>)
+  INVALID_ID      an argument is not a Raptor id (<TYPE>-<DOMAIN>-<NNNN>; <NNN> when
+                  --repo-root's raptor.toml sets record_id_digits = 3)
+  INVALID_CONFIG  --repo-root's .raptor/raptor.toml has an invalid record_id_digits
   UNKNOWN_ID      no record has the id; the message names every missing id
 
 The database is opened read-only; this command never writes to it."""
@@ -83,9 +87,9 @@ class Catalog:
             raise ValueError("Schema tables must share one identifier and one state enum")
         [self.identifier_kind], self.states = references, choices[0]
 
-    def kind(self, identifier):
+    def kind(self, identifier, id_digits=DEFAULT_ID_DIGITS):
         try:
-            raptor_schema.validate_scalar(self.identifier_kind, identifier)
+            raptor_schema.validate_scalar(self.identifier_kind, identifier, id_digits)
         except raptor_schema.SchemaError as error:
             raise QueryError("INVALID_ID", f"{identifier!r} is not a Raptor id: {error}") from None
         for kind, (table, prefix) in self.kinds.items():
@@ -104,8 +108,8 @@ def open_readonly(path):
     return connection
 
 
-def get(connection, catalog, identifiers):
-    resolved = [(identifier, *catalog.kind(identifier)) for identifier in identifiers]
+def get(connection, catalog, identifiers, id_digits=DEFAULT_ID_DIGITS):
+    resolved = [(identifier, *catalog.kind(identifier, id_digits)) for identifier in identifiers]
     found = {}
     for identifier, kind, table in resolved:
         key = catalog.columns[table][0]
@@ -149,6 +153,11 @@ def parser(catalog):
     get_command = commands.add_parser("get", help="records by id, in argument order")
     get_command.add_argument("ids", nargs="+", metavar="RECORD_ID")
     get_command.add_argument("--db", required=True, help="Raptor SQLite file")
+    get_command.add_argument(
+        "--repo-root",
+        type=Path,
+        help="repository whose .raptor/raptor.toml sets record_id_digits (default 4)",
+    )
     list_command = commands.add_parser("list", help="id, type, title and status of records")
     list_command.add_argument("--db", required=True, help="Raptor SQLite file")
     list_command.add_argument("--type", choices=sorted(catalog.kinds))
@@ -161,8 +170,13 @@ def run(argv, catalog):
     with closing(open_readonly(args.db)) as connection:
         try:
             if args.command == "get":
-                return get(connection, catalog, args.ids)
+                id_digits = (
+                    record_id_digits(args.repo_root) if args.repo_root else DEFAULT_ID_DIGITS
+                )
+                return get(connection, catalog, args.ids, id_digits)
             return list_records(connection, catalog, args.type, args.status)
+        except ConfigError as error:
+            raise QueryError("INVALID_CONFIG", str(error)) from None
         except sqlite3.DatabaseError as error:
             raise QueryError(
                 "DB_NOT_RAPTOR",

@@ -10,6 +10,7 @@ if __package__:
     from .diagnostics import section_for_path
     from .markdown_content import normal, populated
     from .record_context import RecordContext
+    from .repo_config import record_id_digits
     from .schema_json import empty, nonnull, resolve, roles, schemas
     from .shape_content import parse_content
     from .source_inventory import SourceInventory
@@ -18,6 +19,7 @@ else:
     from diagnostics import section_for_path
     from markdown_content import normal, populated
     from record_context import RecordContext
+    from repo_config import record_id_digits
     from schema_json import empty, nonnull, resolve, roles, schemas
     from shape_content import parse_content
     from source_inventory import SourceInventory
@@ -37,6 +39,7 @@ def record_end(lines, record):
 
 class Qualifier:
     def __init__(self, root):
+        self.id_digits = record_id_digits(root)
         self.schemas = schemas()
         self.fields = {
             table: json.loads(raptor_schema.field_table(table)) for table in self.schemas
@@ -84,7 +87,9 @@ class Qualifier:
             context = RecordContext(self, tree["path"], lines, record)
             identifier = record["token"]
             try:
-                raptor_schema.validate_scalar(self.identifier_kind, identifier)
+                raptor_schema.validate_scalar(
+                    self.identifier_kind, identifier, self.id_digits
+                )
             except raptor_schema.SchemaError as error:
                 context.issue(
                     "BAD_VALUE",

@@ -12,7 +12,7 @@ mod provenance;
 mod rule;
 mod schema;
 mod schema_contract;
-pub use accept::{Accepted, accept};
+pub use accept::{Accepted, accept, accept_with_digits};
 pub use batch::{Batch, RowRef};
 pub use boundary::pointer_contract;
 pub use emit::{FieldMeta, MetaLevel, MetaShape, Role, field_table, json_schema, sql_ddl};
@@ -24,15 +24,16 @@ pub use provenance::{MATCH_COLUMNS, POINTER_COLUMNS, POINTER_EXPECT, POINTER_KIN
 pub use rule::Rule;
 pub use schema::{
     Alternative, Alternatives, CheckItem, Consequences, Context, Date, Decision, DecisionRationale,
-    DecisionSection, Dependencies, Id, IdItem, Identity, ImpactAnalysis, Implementation,
+    DecisionSection, Dependencies, Id, IdDigits, IdItem, Identity, ImpactAnalysis, Implementation,
     ImplementationNotes, Lifecycle, LinkItem, Modal, ProductApplicability, RecordKind,
     RelatedDocuments, Requirement, RequirementStatement, Statement, Status, SuccessCriteria,
-    TestStrategy, Version, validate_scalar,
+    TestStrategy, Version, validate_scalar, validate_scalar_with_digits,
 };
 
 #[cfg(feature = "python")]
 mod python {
-    use super::{Error, ErrorCategory, emit, schema};
+    use super::{Error, ErrorCategory, IdDigits, emit, schema};
+    use crate::schema::RawIdDigits;
     use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
     pyo3::create_exception!(raptor_schema, SchemaError, PyValueError);
 
@@ -86,9 +87,29 @@ mod python {
         }
     }
     #[pyfunction]
-    fn validate_scalar(py: Python<'_>, kind: &str, text: &str) -> PyResult<()> {
-        match schema::validate_scalar(kind, text) {
+    #[pyo3(signature = (kind, text, id_digits=4))]
+    fn validate_scalar(py: Python<'_>, kind: &str, text: &str, id_digits: u8) -> PyResult<()> {
+        let digits = match IdDigits::try_from(id_digits) {
+            Ok(digits) => digits,
+            Err(error) => return fail(py, error),
+        };
+        match schema::validate_scalar_with_digits(kind, text, digits) {
             Ok(()) => Ok(()),
+            Err(error) => fail(py, error),
+        }
+    }
+    /// Check a configured `record_id_digits` value and return it as a number.
+    #[pyfunction]
+    fn record_id_digits(py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<u8> {
+        let raw = if let Ok(number) = value.extract::<i64>() {
+            RawIdDigits::Number(number)
+        } else if let Ok(text) = value.extract::<String>() {
+            RawIdDigits::Text(text)
+        } else {
+            RawIdDigits::Other(serde::de::IgnoredAny)
+        };
+        match IdDigits::try_from(raw) {
+            Ok(digits) => Ok(digits.get()),
             Err(error) => fail(py, error),
         }
     }
@@ -112,8 +133,12 @@ mod python {
             .transpose()
     }
     #[pyfunction]
-    fn accept(py: Python<'_>, input: &str) -> PyResult<String> {
-        json(py, crate::accept(input))
+    #[pyo3(signature = (input, id_digits=4))]
+    fn accept(py: Python<'_>, input: &str, id_digits: u8) -> PyResult<String> {
+        match IdDigits::try_from(id_digits) {
+            Ok(digits) => json(py, crate::accept_with_digits(input, digits)),
+            Err(error) => fail(py, error),
+        }
     }
     #[pymodule]
     fn raptor_schema(module: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -123,6 +148,7 @@ mod python {
         module.add_function(wrap_pyfunction!(pointer_contract, module)?)?;
         module.add_function(wrap_pyfunction!(field_table, module)?)?;
         module.add_function(wrap_pyfunction!(validate_scalar, module)?)?;
+        module.add_function(wrap_pyfunction!(record_id_digits, module)?)?;
         module.add_function(wrap_pyfunction!(modal_mismatch, module)?)?;
         module.add_function(wrap_pyfunction!(accept, module)?)
     }

@@ -3,6 +3,7 @@
 //! immediately above each hot-path capture (above attached Rust doc comments
 //! and attributes). Read-only: sources and pointers are never rewritten.
 
+use raptor_schema::IdDigits;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use tree_sitter::Node;
@@ -83,14 +84,15 @@ impl Scope {
     }
 }
 
-/// Check markers in each `(repo_id, tree)` against the hot matches.
+/// Check markers in each `(repo_id, tree, digits)` against the hot matches, reading
+/// ids with that repository's digit count.
 pub fn check(
-    trees: &[(String, CodeTree)],
+    trees: &[(String, CodeTree, IdDigits)],
     hot: &[HotMatch],
     scope: &Scope,
 ) -> Result<Vec<MarkerDiagnostic>, CliError> {
     let mut diagnostics = Vec::new();
-    for (repo_id, tree) in trees {
+    for (repo_id, tree, digits) in trees {
         let mut markers = Vec::new();
         let mut expected = Vec::new();
         for file in tree.files()? {
@@ -104,7 +106,14 @@ pub fn check(
             let Ok(parsed) = parse(language, &source) else {
                 continue;
             };
-            collect_markers(language, &file, &source, parsed.root_node(), &mut markers);
+            collect_markers(
+                language,
+                &file,
+                &source,
+                parsed.root_node(),
+                *digits,
+                &mut markers,
+            );
             for item in hot
                 .iter()
                 .filter(|item| &item.repo_id == repo_id && item.file == file)
@@ -221,13 +230,14 @@ fn collect_markers(
     file: &str,
     source: &[u8],
     node: Node<'_>,
+    digits: IdDigits,
     markers: &mut Vec<Marker>,
 ) {
     let mut cursor = node.walk();
     let mut stack = vec![node];
     while let Some(current) = stack.pop() {
         if let Some(payload) = comment_payload(language, current, source)
-            && let Some(parsed) = parse_marker(payload)
+            && let Some(parsed) = parse_marker(payload, digits)
         {
             markers.push(Marker {
                 file: file.to_owned(),
@@ -253,7 +263,7 @@ fn comment_payload<'a>(language: &str, node: Node<'_>, source: &'a [u8]) -> Opti
 }
 
 /// None: not a marker attempt. Some(Ok(id)): valid. Some(Err(id)): malformed.
-fn parse_marker(payload: &str) -> Option<Result<String, Option<String>>> {
+fn parse_marker(payload: &str, digits: IdDigits) -> Option<Result<String, Option<String>>> {
     let payload = payload.trim();
     if !payload.to_ascii_uppercase().starts_with(PREFIX) {
         return None;
@@ -262,18 +272,18 @@ fn parse_marker(payload: &str) -> Option<Result<String, Option<String>>> {
         .strip_prefix(PREFIX)
         .and_then(|rest| rest.strip_prefix(' '))
         .and_then(|rest| rest.strip_suffix(SUFFIX))
-        .filter(|id| is_nfr_id(id));
+        .filter(|id| is_nfr_id(id, digits));
     Some(match valid {
         Some(id) => Ok(id.to_owned()),
         None => Err(payload
             .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
-            .find(|word| is_nfr_id(word))
+            .find(|word| is_nfr_id(word, digits))
             .map(str::to_owned)),
     })
 }
 
-/// `NFR-<PRODUCT>-<four digits>`.
-fn is_nfr_id(text: &str) -> bool {
+/// `NFR-<PRODUCT>-<digits>`, with the repository's digit count.
+fn is_nfr_id(text: &str, digits: IdDigits) -> bool {
     let mut parts = text.split('-');
     let (Some("NFR"), Some(product), Some(number), None) =
         (parts.next(), parts.next(), parts.next(), parts.next())
@@ -284,7 +294,7 @@ fn is_nfr_id(text: &str) -> bool {
         && product
             .bytes()
             .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
-        && number.len() == 4
+        && number.len() == usize::from(digits.get())
         && number.bytes().all(|byte| byte.is_ascii_digit())
 }
 
@@ -336,16 +346,36 @@ fn marker_row(
 #[cfg(test)]
 mod tests {
     use super::parse_marker;
+    use raptor_schema::IdDigits;
+
+    const SUFFIX: &str = ": change only to improve its benchmark";
 
     #[test]
     fn marker_syntax_is_exact_and_recovers_ids() {
+        let four = IdDigits::Four;
         let ok = " HOT PATH NFR-FIX-0001: change only to improve its benchmark";
-        assert_eq!(parse_marker(ok), Some(Ok("NFR-FIX-0001".to_owned())));
+        assert_eq!(parse_marker(ok, four), Some(Ok("NFR-FIX-0001".to_owned())));
         assert_eq!(
-            parse_marker("HOT PATH NFR-FIX-0001 change it"),
+            parse_marker("HOT PATH NFR-FIX-0001 change it", four),
             Some(Err(Some("NFR-FIX-0001".to_owned())))
         );
-        assert_eq!(parse_marker("hot path: whatever"), Some(Err(None)));
-        assert_eq!(parse_marker("ordinary comment"), None);
+        assert_eq!(parse_marker("hot path: whatever", four), Some(Err(None)));
+        assert_eq!(parse_marker("ordinary comment", four), None);
+    }
+
+    #[test]
+    fn marker_id_width_follows_the_repository_setting() {
+        let three = format!("HOT PATH NFR-FIX-001{SUFFIX}");
+        let four = format!("HOT PATH NFR-FIX-0001{SUFFIX}");
+        assert_eq!(
+            parse_marker(&three, IdDigits::Three),
+            Some(Ok("NFR-FIX-001".to_owned()))
+        );
+        assert_eq!(parse_marker(&three, IdDigits::Four), Some(Err(None)));
+        assert_eq!(
+            parse_marker(&four, IdDigits::Four),
+            Some(Ok("NFR-FIX-0001".to_owned()))
+        );
+        assert_eq!(parse_marker(&four, IdDigits::Three), Some(Err(None)));
     }
 }

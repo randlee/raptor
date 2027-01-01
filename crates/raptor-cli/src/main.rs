@@ -5,6 +5,7 @@ mod markers;
 mod matches;
 mod output;
 mod pointer_store;
+mod repo_config;
 mod scan;
 mod selection;
 mod touch;
