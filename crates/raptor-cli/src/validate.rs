@@ -127,7 +127,8 @@ pub fn run(
     let mut scanned = Vec::new();
     for (repo_id, root) in checkouts {
         if !filtered || selected_ids.contains_key(&repo_id) {
-            scanned.push((repo_id, CodeTree::working(&root)?));
+            let digits = crate::repo_config::record_id_digits(&root)?;
+            scanned.push((repo_id, CodeTree::working(&root)?, digits));
         }
     }
     let scope = if filtered {

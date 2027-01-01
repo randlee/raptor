@@ -103,7 +103,9 @@ class RecordContext:
             return self.match("values", value, shape["enum"], node, "BAD_VALUE")
         if "$ref" in specification and shape.get("type") == "string":
             try:
-                raptor_schema.validate_scalar(specification["$ref"].rsplit("/", 1)[-1], text)
+                raptor_schema.validate_scalar(
+                    specification["$ref"].rsplit("/", 1)[-1], text, self.owner.id_digits
+                )
             except raptor_schema.SchemaError as error:
                 self.issue(
                     "BAD_VALUE",

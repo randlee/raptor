@@ -12,6 +12,8 @@ fn unresolvable_schema_reference_reports_type_mismatch() -> Result<(), Box<dyn s
         definitions: &definitions,
         ids: BTreeMap::new(),
         typed: false,
+        digits: IdDigits::default(),
+        width_violation: false,
     }
     .walk(&json!("value"), &schema, "/field", None);
     let error = errors.first().ok_or("missing error")?;
@@ -51,7 +53,17 @@ fn divergent_schema_returns_structured_decode_failure() -> Result<(), Box<dyn st
         .ok_or("missing requirement")?;
     *record.get_mut("status").ok_or("missing status")? = json!("invalid-status");
     let fields = emit::field_table(TableId::Req);
-    assert!(check_record(&record, &schema, &fields, TableId::Req, None).is_empty());
+    assert!(
+        check_record(
+            &record,
+            &schema,
+            &fields,
+            TableId::Req,
+            None,
+            IdDigits::default()
+        )
+        .is_empty()
+    );
     let mut accepted = Accepted {
         batch: Batch::new(),
         errors: Vec::new(),
@@ -63,6 +75,7 @@ fn divergent_schema_returns_structured_decode_failure() -> Result<(), Box<dyn st
         &schema,
         &fields,
         &crate::inventory::DuplicateIndex::default(),
+        IdDigits::default(),
     );
     assert_eq!(accepted.batch.requirements().count(), 0);
     assert_eq!(accepted.batch.decisions().count(), 0);

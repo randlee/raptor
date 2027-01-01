@@ -6,8 +6,10 @@ import sqlite3
 import raptor_schema
 
 if __package__:
+    from .repo_config import DEFAULT_ID_DIGITS
     from .schema_json import resolve, schemas
 else:
+    from repo_config import DEFAULT_ID_DIGITS
     from schema_json import resolve, schemas
 
 
@@ -22,7 +24,8 @@ def load(index, database):
     if prior_duplicates:
         raise ValueError(json.dumps(prior_duplicates))
     submitted = {table: index.get(table, []) for table in definitions}
-    accepted = json.loads(raptor_schema.accept(json.dumps(submitted)))
+    id_digits = index.get("metadata", {}).get("record_id_digits", DEFAULT_ID_DIGITS)
+    accepted = json.loads(raptor_schema.accept(json.dumps(submitted), id_digits))
     rules = next(iter(definitions.values()))["x-raptor-rules"]
     duplicate_categories = rules[duplicate_rule]["categories"]
     if accepted["batch"] != submitted or any(

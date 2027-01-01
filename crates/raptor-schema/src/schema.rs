@@ -27,15 +27,71 @@ macro_rules! scalar {
         impl TryFrom<String> for $name {
             type Error = Error;
             fn try_from(text: String) -> Result<Self, Error> {
-                validate_typed_scalar(ScalarKind::$name, &text)?;
+                validate_typed_scalar(ScalarKind::$name, &text, IdDigits::default())?;
                 Ok(Self(text))
             }
         }
     };
 }
+/// Digit count of the numeric part of a record id, set per repository by
+/// `record_id_digits` in `.raptor/raptor.toml`. The default is four (`ADR-0061`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "RawIdDigits")]
+pub enum IdDigits {
+    Three,
+    #[default]
+    Four,
+}
+impl IdDigits {
+    /// The digit count as a number.
+    pub const fn get(self) -> u8 {
+        match self {
+            Self::Three => 3,
+            Self::Four => 4,
+        }
+    }
+    fn id_cause(self) -> &'static str {
+        match self {
+            Self::Three => "an ID with REQ, NFR, or ADR prefix and three digits",
+            Self::Four => "an ID with REQ, NFR, or ADR prefix and four digits",
+        }
+    }
+}
+impl TryFrom<u8> for IdDigits {
+    type Error = Error;
+    fn try_from(count: u8) -> Result<Self, Error> {
+        RawIdDigits::Number(count.into()).try_into()
+    }
+}
+/// A configured digit count as found, before it is checked against 3 or 4.
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(crate) enum RawIdDigits {
+    Number(i64),
+    Text(String),
+    Other(serde::de::IgnoredAny),
+}
+impl TryFrom<RawIdDigits> for IdDigits {
+    type Error = Error;
+    fn try_from(raw: RawIdDigits) -> Result<Self, Error> {
+        let found = match raw {
+            RawIdDigits::Number(3) => return Ok(Self::Three),
+            RawIdDigits::Number(4) => return Ok(Self::Four),
+            RawIdDigits::Number(other) => other.to_string(),
+            RawIdDigits::Text(text) => text,
+            RawIdDigits::Other(_) => "a value that is not an integer".to_owned(),
+        };
+        Err(Error::scalar(
+            ErrorCategory::UnknownVariant,
+            &found,
+            "record_id_digits of 3 or 4",
+        ))
+    }
+}
+
 /// A validated identifier and its cached record kind.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
+#[serde(try_from = "ShapedId", into = "String")]
 pub struct Id {
     text: String,
     kind: RecordKind,
@@ -66,15 +122,40 @@ impl std::fmt::Display for Id {
         formatter.write_str(self.as_str())
     }
 }
-impl TryFrom<String> for Id {
-    type Error = Error;
-    fn try_from(text: String) -> Result<Self, Error> {
-        match parse_id(&text) {
+impl Id {
+    /// Parse `text` as an id with exactly `digits` digits.
+    pub fn parse(text: String, digits: IdDigits) -> Result<Self, Error> {
+        match parse_id(&text, Some(digits)) {
             Some(kind) => Ok(Self { text, kind }),
             None => Err(Error::scalar(
                 ErrorCategory::InvalidId,
                 &text,
-                "an ID with REQ, NFR, or ADR prefix and four digits",
+                digits.id_cause(),
+            )),
+        }
+    }
+}
+/// Uses the default four digits; see [`Id::parse`] for a repository's width.
+impl TryFrom<String> for Id {
+    type Error = Error;
+    fn try_from(text: String) -> Result<Self, Error> {
+        Self::parse(text, IdDigits::default())
+    }
+}
+/// An id of either supported width. Serde decodes to this shape; `accept`
+/// then enforces the repository's digit count on every id in the record.
+#[derive(Deserialize)]
+struct ShapedId(String);
+impl TryFrom<ShapedId> for Id {
+    type Error = Error;
+    fn try_from(shaped: ShapedId) -> Result<Self, Error> {
+        let text = shaped.0;
+        match parse_id(&text, None) {
+            Some(kind) => Ok(Self { text, kind }),
+            None => Err(Error::scalar(
+                ErrorCategory::InvalidId,
+                &text,
+                IdDigits::default().id_cause(),
             )),
         }
     }
@@ -84,7 +165,8 @@ impl From<Id> for String {
         id.text
     }
 }
-fn parse_id(text: &str) -> Option<RecordKind> {
+/// `digits` of `None` accepts either supported width.
+fn parse_id(text: &str, digits: Option<IdDigits>) -> Option<RecordKind> {
     let mut parts = text.split('-');
     let (Some(_), Some(project), Some(number), None) =
         (parts.next(), parts.next(), parts.next(), parts.next())
@@ -94,7 +176,9 @@ fn parse_id(text: &str) -> Option<RecordKind> {
     let kind = RecordKind::from_id(text)?;
     ((2..=5).contains(&project.len())
         && project.bytes().all(|byte| byte.is_ascii_uppercase())
-        && number.len() == 4
+        && digits.map_or((3..=4).contains(&number.len()), |width| {
+            number.len() == usize::from(width.get())
+        })
         && number.bytes().all(|byte| byte.is_ascii_digit()))
     .then_some(kind)
 }
@@ -117,8 +201,12 @@ impl ScalarKind {
     }
 }
 pub fn validate_scalar(kind: &str, text: &str) -> Result<(), Error> {
+    validate_scalar_with_digits(kind, text, IdDigits::default())
+}
+/// Like [`validate_scalar`], with a repository's id digit count.
+pub fn validate_scalar_with_digits(kind: &str, text: &str, digits: IdDigits) -> Result<(), Error> {
     match ScalarKind::parse(kind) {
-        Some(kind) => validate_typed_scalar(kind, text),
+        Some(kind) => validate_typed_scalar(kind, text, digits),
         None => Err(Error::scalar(
             ErrorCategory::UnknownVariant,
             kind,
@@ -126,11 +214,15 @@ pub fn validate_scalar(kind: &str, text: &str) -> Result<(), Error> {
         )),
     }
 }
-pub(crate) fn validate_typed_scalar(kind: ScalarKind, text: &str) -> Result<(), Error> {
+pub(crate) fn validate_typed_scalar(
+    kind: ScalarKind,
+    text: &str,
+    width: IdDigits,
+) -> Result<(), Error> {
     let digits = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
     let parts: Vec<_> = text.split('-').collect();
     let valid = match (kind, parts.as_slice()) {
-        (ScalarKind::Id, _) => parse_id(text).is_some(),
+        (ScalarKind::Id, _) => parse_id(text, Some(width)).is_some(),
         (ScalarKind::Version, _) => {
             let components: Vec<_> = text.split('.').collect();
             components.len() == 3
@@ -161,10 +253,7 @@ pub(crate) fn validate_typed_scalar(kind: ScalarKind, text: &str) -> Result<(), 
         return Ok(());
     }
     let (category, cause) = match kind {
-        ScalarKind::Id => (
-            ErrorCategory::InvalidId,
-            "an ID with REQ, NFR, or ADR prefix and four digits",
-        ),
+        ScalarKind::Id => (ErrorCategory::InvalidId, width.id_cause()),
         ScalarKind::Version => (ErrorCategory::InvalidVersion, "a version in N.N.N format"),
         ScalarKind::Date => (ErrorCategory::InvalidDate, "a valid YYYY-MM-DD date"),
     };
